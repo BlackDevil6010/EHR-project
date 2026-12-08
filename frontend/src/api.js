@@ -9,18 +9,51 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
-  
-  // Keep the old custom headers just in case we need them or backward compatibility
-  const userStr = localStorage.getItem('user');
-  if (userStr) {
-    try {
-      const user = JSON.parse(userStr);
-      if (user.doctor_id) config.headers['X-Doctor-ID'] = user.doctor_id;
-      if (user.patient_id) config.headers['X-Patient-ID'] = user.patient_id;
-    } catch(e) {}
-  }
-  
   return config;
 });
+
+let refreshPromise = null;
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error.config;
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      originalRequest._retry = true;
+
+      if (!refreshPromise) {
+        refreshPromise = (async () => {
+          try {
+            const refreshToken = localStorage.getItem('refreshToken');
+            if (refreshToken) {
+              const res = await axios.post('http://localhost:8000/api/token/refresh/', {
+                refresh: refreshToken,
+              });
+              if (res.data?.access) {
+                localStorage.setItem('accessToken', res.data.access);
+                return res.data.access;
+              }
+            }
+          } catch (refreshErr) {
+            // Refresh failed or revoked
+            localStorage.removeItem('accessToken');
+            localStorage.removeItem('refreshToken');
+            localStorage.removeItem('user');
+          }
+          return null;
+        })().finally(() => {
+          refreshPromise = null;
+        });
+      }
+
+      const newAccess = await refreshPromise;
+      if (newAccess) {
+        originalRequest.headers.Authorization = `Bearer ${newAccess}`;
+        return api(originalRequest);
+      }
+    }
+    return Promise.reject(error);
+  }
+);
 
 export default api;

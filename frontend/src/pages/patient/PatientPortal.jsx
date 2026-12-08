@@ -1,18 +1,130 @@
 import React, { useState, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { 
   Shield, Check, X, Clock, Activity, FileText, AlertTriangle, 
   User, Calendar, Pill, HeartPulse, FileHeart, Sparkles, Send, 
   ScanLine, Upload, FileUp, CheckCircle2, TrendingUp, AlertCircle, 
-  Info, RefreshCw, ChevronRight, Download
+  Info, RefreshCw, ChevronRight, Download, Brain, Lock, PlusCircle, 
+  Search, Database, ShieldCheck, Layers, Fingerprint, FileCheck, Stethoscope
 } from 'lucide-react';
 import api from '../../api';
+import GooeyNav from '../../components/layout/GooeyNav';
+
+function FormattedAiMessage({ content }) {
+  if (!content) return null;
+
+  const lines = content.split('\n');
+  const elements = [];
+  let currentBullets = [];
+
+  const renderBoldAndTags = (text) => {
+    const parts = text.split(/(\*\*.*?\*\*)/g);
+    return parts.map((part, pIdx) => {
+      if (part.startsWith('**') && part.endsWith('**')) {
+        const inner = part.slice(2, -2);
+        if (inner.includes('High Risk') || inner.includes('Critical') || inner.includes('Elevated') || inner.includes('Action Required')) {
+          return <span key={pIdx} className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 font-bold border border-rose-200 text-xs inline-block my-0.5">{inner}</span>;
+        }
+        if (inner.includes('Moderate') || inner.includes('Borderline') || inner.includes('Prediabet') || inner.includes('Monitoring Needed')) {
+          return <span key={pIdx} className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-bold border border-amber-200 text-xs inline-block my-0.5">{inner}</span>;
+        }
+        if (inner.includes('Low Risk') || inner.includes('Normal') || inner.includes('Optimal') || inner.includes('Safe')) {
+          return <span key={pIdx} className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 text-xs inline-block my-0.5">{inner}</span>;
+        }
+        return <strong key={pIdx} className="font-bold text-slate-900">{inner}</strong>;
+      }
+      return part;
+    });
+  };
+
+  const flushBullets = (key) => {
+    if (currentBullets.length > 0) {
+      elements.push(
+        <ul key={key} className="space-y-1.5 my-2 pl-1">
+          {currentBullets.map((b, bIdx) => (
+            <li key={bIdx} className="flex items-start text-xs leading-relaxed text-slate-700">
+              <span className="inline-block w-1.5 h-1.5 rounded-full bg-purple-500 mt-1.5 mr-2 flex-shrink-0" />
+              <span>{renderBoldAndTags(b)}</span>
+            </li>
+          ))}
+        </ul>
+      );
+      currentBullets = [];
+    }
+  };
+
+  lines.forEach((line, idx) => {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushBullets(`flush-empty-${idx}`);
+      return;
+    }
+
+    if (trimmed.startsWith('### ')) {
+      flushBullets(`flush-h3-${idx}`);
+      const title = trimmed.replace('### ', '');
+      elements.push(
+        <div key={idx} className="my-2.5 pt-1 border-b border-purple-100 pb-1.5">
+          <h4 className="text-sm font-extrabold text-slate-800 tracking-tight flex items-center gap-1.5">
+            {title}
+          </h4>
+        </div>
+      );
+    } else if (trimmed.startsWith('#### ')) {
+      flushBullets(`flush-h4-${idx}`);
+      const title = trimmed.replace('#### ', '');
+      elements.push(
+        <h5 key={idx} className="text-xs font-bold uppercase tracking-wider text-purple-900 mt-3 mb-1">
+          {title}
+        </h5>
+      );
+    } else if (trimmed === '---') {
+      flushBullets(`flush-hr-${idx}`);
+      elements.push(<hr key={idx} className="my-2.5 border-slate-200/80" />);
+    } else if (trimmed.startsWith('• ') || trimmed.startsWith('- ') || /^\d+\.\s/.test(trimmed)) {
+      const cleanBullet = trimmed.replace(/^[•\-\d+\.]\s*/, '');
+      currentBullets.push(cleanBullet);
+    } else if (trimmed.startsWith('🛡️') || trimmed.startsWith('🚨') || trimmed.startsWith('⚠️')) {
+      flushBullets(`flush-alert-${idx}`);
+      const isWarn = trimmed.startsWith('🚨') || trimmed.startsWith('⚠️');
+      elements.push(
+        <div key={idx} className={`my-2 p-2.5 rounded-xl border text-xs leading-relaxed ${
+          isWarn ? 'bg-rose-50 border-rose-200 text-rose-800 font-medium' : 'bg-slate-50 border-slate-200 text-slate-500 italic'
+        }`}>
+          {renderBoldAndTags(trimmed)}
+        </div>
+      );
+    } else {
+      flushBullets(`flush-p-${idx}`);
+      elements.push(
+        <p key={idx} className="text-xs text-slate-700 leading-relaxed my-1">
+          {renderBoldAndTags(trimmed)}
+        </p>
+      );
+    }
+  });
+
+  flushBullets('flush-final');
+
+  return <div className="space-y-1">{elements}</div>;
+}
 
 export default function PatientPortal() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [requests, setRequests] = useState([]);
   const [patient, setPatient] = useState(null);
   const [loading, setLoading] = useState(true);
   
-  const [activeTab, setActiveTab] = useState('records'); // records, consents, audit, ai
+  const [activeTab, setActiveTab] = useState('records'); // records, ai-review, rag, report-analysis, consents, audit, ai
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const tabParam = params.get('tab');
+    if (tabParam) {
+      setActiveTab(tabParam);
+    }
+  }, [location.search]);
   const [logs, setLogs] = useState([]);
   
   const [chatHistory, setChatHistory] = useState([{ role: 'assistant', content: 'Hello! I am your AI Health Assistant. I have full knowledge of your medical history, labs, and prescriptions. How can I assist you with your health today?' }]);
@@ -21,12 +133,33 @@ export default function PatientPortal() {
   
   const [records, setRecords] = useState({ encounters: [], conditions: [], observations: [], prescriptions: [], allergies: [] });
 
+  // AI Health Review & Prognostic Risk Predictor State
+  const [reviewData, setReviewData] = useState(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState(null);
+
+  // Secure RAG & Confidential Record Ingestion State
+  const [ragQuery, setRagQuery] = useState('');
+  const [ragLoading, setRagLoading] = useState(false);
+  const [ragResult, setRagResult] = useState(null);
+  const [ragError, setRagError] = useState(null);
+
+  const [addRecordModal, setAddRecordModal] = useState(false);
+  const [newRecordType, setNewRecordType] = useState('observation'); // observation, condition, note
+  const [newRecordTitle, setNewRecordTitle] = useState('');
+  const [newRecordValue, setNewRecordValue] = useState('');
+  const [newRecordUnits, setNewRecordUnits] = useState('');
+  const [newRecordNotes, setNewRecordNotes] = useState('');
+  const [addRecordLoading, setAddRecordLoading] = useState(false);
+  const [addRecordSuccess, setAddRecordSuccess] = useState(null);
+
   // Medical Report Upload & AI Analysis State
   const [reportFile, setReportFile] = useState(null);
   const [reportText, setReportText] = useState('');
   const [reportLoading, setReportLoading] = useState(false);
   const [reportResult, setReportResult] = useState(null);
   const [reportError, setReportError] = useState(null);
+
 
   const handleReportAnalyze = async (e) => {
     if (e) e.preventDefault();
@@ -136,18 +269,19 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
     fetchData();
   }, []);
 
-  const sendMessage = async (e) => {
-    if (e) e.preventDefault();
-    if (!chatInput.trim() || !patient || chatLoading) return;
+  const sendMessage = async (e, textOverride = null) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const messageToSend = (textOverride || chatInput).trim();
+    if (!messageToSend || !patient || chatLoading) return;
 
-    const userMessage = { role: 'user', content: chatInput.trim() };
+    const userMessage = { role: 'user', content: messageToSend };
     const newHistory = [...chatHistory, userMessage];
     setChatHistory(newHistory);
     setChatInput('');
     setChatLoading(true);
 
     try {
-      const res = await api.post(`patients/${patient.id}/chat/`, { messages: newHistory }, { headers: { 'X-Patient-ID': patient.id } });
+      const res = await api.post(`patients/${patient.id}/chat/`, { messages: newHistory });
       setChatHistory([...newHistory, { role: 'assistant', content: res.data.reply }]);
     } catch (err) {
       console.error(err);
@@ -157,13 +291,88 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
     }
   };
 
+  const [consentBannerMessage, setConsentBannerMessage] = useState(null);
+
   const handleAction = async (id, action) => {
     try {
       await api.post(`consents/${id}/${action}/`);
+      setConsentBannerMessage(`Access request successfully ${action === 'approve' ? 'ACCEPTED. The requesting doctor can now view your records.' : 'DENIED. The doctor will not have access to your details.'}`);
+      setTimeout(() => setConsentBannerMessage(null), 6000);
       fetchData(); // refresh list
     } catch (err) {
       console.error(err);
       alert('Failed to update consent.');
+    }
+  };
+
+  const fetchAiReview = async () => {
+    if (!patient?.id) return;
+    setReviewLoading(true);
+    setReviewError(null);
+    try {
+      const res = await api.get(`patients/${patient.id}/ai-review-predict/`);
+      setReviewData(res.data);
+    } catch (err) {
+      console.error(err);
+      setReviewError(err.response?.data?.error || 'Failed to generate AI health review.');
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'ai-review' && !reviewData && !reviewLoading && patient?.id) {
+      fetchAiReview();
+    }
+  }, [activeTab, patient?.id]);
+
+  const handleSecureRagQuery = async (e, customQuery) => {
+    if (e) e.preventDefault();
+    const queryToSend = typeof customQuery === 'string' ? customQuery : ragQuery;
+    if (!queryToSend.trim() || !patient?.id || ragLoading) return;
+
+    if (typeof customQuery === 'string') setRagQuery(customQuery);
+    setRagLoading(true);
+    setRagError(null);
+
+    try {
+      const res = await api.post(`patients/${patient.id}/rag/query/`, {
+        query: queryToSend.trim()
+      });
+      setRagResult(res.data);
+    } catch (err) {
+      console.error(err);
+      setRagError(err.response?.data?.error || 'Failed to execute secure RAG query.');
+    } finally {
+      setRagLoading(false);
+    }
+  };
+
+  const handleAddSecureRecord = async (e) => {
+    if (e) e.preventDefault();
+    if (!newRecordTitle.trim() || !patient?.id || addRecordLoading) return;
+
+    setAddRecordLoading(true);
+    try {
+      const res = await api.post(`patients/${patient.id}/rag/add-record/`, {
+        record_type: newRecordType,
+        title: newRecordTitle.trim(),
+        value: newRecordValue.trim(),
+        units: newRecordUnits.trim(),
+        notes: newRecordNotes.trim()
+      });
+      setAddRecordSuccess(res.data);
+      setNewRecordTitle('');
+      setNewRecordValue('');
+      setNewRecordUnits('');
+      setNewRecordNotes('');
+      fetchData();
+      if (reviewData) fetchAiReview(); // refresh predictions
+    } catch (err) {
+      console.error(err);
+      alert('Failed to add secure record: ' + (err.response?.data?.error || err.message));
+    } finally {
+      setAddRecordLoading(false);
     }
   };
 
@@ -183,8 +392,79 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
     }
   };
   
+  const userStr = localStorage.getItem('user');
+  const user = userStr ? JSON.parse(userStr) : null;
+  const isDoctorUser = user && user.role === 'doctor';
+
   if (loading) return <div className="p-10 text-center text-slate-500">Loading your portal...</div>;
-  if (!patient) return <div className="p-10 text-center text-red-500">Error loading profile.</div>;
+
+  if (isDoctorUser) {
+    return (
+      <div className="max-w-xl mx-auto my-16 p-8 bg-white border border-amber-200/90 rounded-3xl shadow-xl text-center space-y-4 animate-fade-in">
+        <div className="w-16 h-16 bg-gradient-to-tr from-amber-500 to-amber-600 text-white rounded-2xl flex items-center justify-center mx-auto shadow-md shadow-amber-500/20">
+          <Stethoscope className="w-8 h-8" />
+        </div>
+        <div className="space-y-1">
+          <span className="px-3 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded-full text-xs font-bold inline-block">
+            Doctor Session Active
+          </span>
+          <h3 className="text-xl font-black text-slate-800">You are Logged in as a Doctor</h3>
+          <p className="text-xs text-slate-500 font-medium">
+            Authenticated Account: <strong>{user?.name || user?.username}</strong>
+          </p>
+        </div>
+        <p className="text-sm text-slate-600 leading-relaxed bg-slate-50 p-4 rounded-2xl border border-slate-100">
+          The <strong>Patient Portal</strong> is exclusively for patients to view personal health charts and approve doctor access consents. 
+          To accept the consent request as <strong>Arthur Pendleton</strong> (or Jane Smith), please sign out and sign in through the Patient Portal.
+        </p>
+        <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+          <button 
+            type="button"
+            onClick={() => navigate('/doctor/patients')} 
+            className="w-full sm:w-auto px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs transition-colors"
+          >
+            Go to Doctor Patients List
+          </button>
+          <button 
+            type="button"
+            onClick={() => {
+              localStorage.removeItem('accessToken');
+              localStorage.removeItem('refreshToken');
+              localStorage.removeItem('user');
+              navigate('/login');
+            }} 
+            className="w-full sm:w-auto px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-primary-600 hover:from-indigo-700 hover:to-primary-700 text-white rounded-xl font-bold text-xs transition-all shadow-md shadow-indigo-500/20"
+          >
+            Sign Out & Log In as Arthur Pendleton
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!patient) {
+    return (
+      <div className="max-w-md mx-auto my-16 p-8 bg-white border border-rose-200 rounded-3xl shadow-xl text-center space-y-4 animate-fade-in">
+        <div className="w-14 h-14 bg-rose-100 text-rose-700 rounded-2xl flex items-center justify-center mx-auto shadow-inner">
+          <AlertCircle className="w-7 h-7" />
+        </div>
+        <h3 className="text-lg font-bold text-slate-800">Patient Session Required</h3>
+        <p className="text-xs text-slate-500 leading-relaxed">
+          Please sign in with a patient account (e.g. <strong>arthur_pendleton</strong> or <strong>janesmith</strong>) to access this portal.
+        </p>
+        <button 
+          type="button"
+          onClick={() => {
+            localStorage.clear();
+            navigate('/login');
+          }}
+          className="px-5 py-2.5 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-bold text-xs transition-colors shadow-sm"
+        >
+          Go to Sign In
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-6xl mx-auto space-y-8 animate-slide-up">
@@ -236,14 +516,123 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
         </div>
       </div>
       
-      {/* Tabs */}
-      <div className="flex overflow-x-auto border-b border-slate-200 mb-6 gap-2 hide-scrollbar">
-        <button onClick={() => setActiveTab('records')} className={`px-6 py-4 font-bold whitespace-nowrap transition-colors flex items-center ${activeTab === 'records' ? 'border-b-2 border-primary-600 text-primary-700 bg-primary-50/50 rounded-t-lg' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50'}`}><FileHeart className="w-5 h-5 mr-2"/> My Health Records</button>
-        <button onClick={() => setActiveTab('report-analysis')} className={`px-6 py-4 font-bold whitespace-nowrap transition-colors flex items-center ${activeTab === 'report-analysis' ? 'border-b-2 border-indigo-600 text-indigo-700 bg-indigo-50/70 rounded-t-lg shadow-xs' : 'text-slate-500 hover:text-indigo-600 hover:bg-slate-50'}`}><FileUp className="w-5 h-5 mr-2 text-indigo-600"/> Upload & Analyze Report</button>
-        <button onClick={() => setActiveTab('consents')} className={`px-6 py-4 font-bold whitespace-nowrap transition-colors flex items-center ${activeTab === 'consents' ? 'border-b-2 border-primary-600 text-primary-700 bg-primary-50/50 rounded-t-lg' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50'}`}><Shield className="w-5 h-5 mr-2"/> Access Consents</button>
-        <button onClick={() => setActiveTab('audit')} className={`px-6 py-4 font-bold whitespace-nowrap transition-colors flex items-center ${activeTab === 'audit' ? 'border-b-2 border-primary-600 text-primary-700 bg-primary-50/50 rounded-t-lg' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50'}`}><FileText className="w-5 h-5 mr-2"/> Audit History</button>
-        <button onClick={() => setActiveTab('ai')} className={`px-6 py-4 font-bold whitespace-nowrap transition-colors flex items-center ${activeTab === 'ai' ? 'border-b-2 border-purple-600 text-purple-700 bg-purple-50/50 rounded-t-lg' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50'}`}><Sparkles className="w-5 h-5 mr-2"/> AI Health Assistant</button>
+      {/* Flash Consent Banner */}
+      {consentBannerMessage && (
+        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold flex items-center justify-between shadow-sm animate-slide-up">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
+            <span>{consentBannerMessage}</span>
+          </div>
+          <button onClick={() => setConsentBannerMessage(null)} className="text-emerald-600 hover:text-emerald-800">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Prominent Doctor Access Authorization Request Prompt */}
+      {requests.filter(r => r.status === 'pending').map(req => (
+        <div 
+          key={req.id} 
+          className="rounded-3xl p-6 bg-gradient-to-r from-amber-50 via-orange-50/70 to-amber-50/40 border-2 border-amber-300 shadow-lg shadow-amber-500/10 space-y-4 animate-slide-up"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-md shadow-amber-500/30 flex-shrink-0">
+                <Shield className="w-6 h-6 animate-pulse" />
+              </div>
+              <div>
+                <span className="text-[11px] font-black uppercase tracking-wider text-amber-800 bg-amber-200/80 px-2.5 py-0.5 rounded-full inline-block mb-1">
+                  Doctor Access Authorization Request
+                </span>
+                <h3 className="text-xl font-extrabold text-slate-900 leading-tight">
+                  Give Access to {req.doctor_name || 'Dr. Sarah Smith'}?
+                </h3>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 self-start sm:self-auto text-xs font-bold text-amber-800 bg-amber-100/80 px-3 py-1 rounded-full">
+              <Clock className="w-3.5 h-3.5" />
+              <span>Awaiting Your Response</span>
+            </div>
+          </div>
+
+          <p className="text-slate-700 text-sm leading-relaxed">
+            <strong>{req.doctor_name || 'Dr. Sarah Smith'}</strong> from <strong>{req.hospital_name || 'General Hospital'}</strong> is requesting permission to access your clinical health records.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-white/80 p-4 rounded-2xl border border-amber-200/80">
+            <div>
+              <span className="text-slate-400 font-bold uppercase tracking-wider block mb-0.5">Clinical Purpose</span>
+              <span className="font-bold text-slate-800">{req.purpose || 'Clinical consultation & care review'}</span>
+            </div>
+            <div>
+              <span className="text-slate-400 font-bold uppercase tracking-wider block mb-0.5">Requested Data Scope</span>
+              <span className="font-mono font-bold text-primary-700 bg-primary-50 px-2 py-0.5 rounded border border-primary-200 inline-block">
+                {Array.isArray(req.scope) ? req.scope.join(', ') : req.scope}
+              </span>
+            </div>
+          </div>
+
+          {/* Accept and Deny Action Buttons */}
+          <div className="pt-2 flex flex-col sm:flex-row items-center justify-end gap-3 border-t border-amber-200/60">
+            <span className="text-xs font-semibold text-slate-500 mr-auto">
+              You maintain full ownership of your records and can revoke access anytime.
+            </span>
+            <button
+              type="button"
+              onClick={() => handleAction(req.id, 'reject')}
+              className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-white hover:bg-red-50 text-red-600 hover:text-red-700 font-bold text-sm border-2 border-red-200 hover:border-red-300 shadow-sm transition-all flex items-center justify-center gap-2"
+            >
+              <X className="w-5 h-5" />
+              Deny Access
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAction(req.id, 'approve')}
+              className="w-full sm:w-auto px-7 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md shadow-emerald-600/30 transition-all flex items-center justify-center gap-2"
+            >
+              <Check className="w-5 h-5" />
+              Give Access (Accept)
+            </button>
+          </div>
+        </div>
+      ))}
+      
+      {/* Tabs - Reference Capsule Navigation Bar Style */}
+      <div className="flex justify-center mb-6">
+        <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border border-white/15 shadow-xl backdrop-blur-xl overflow-x-auto max-w-full hide-scrollbar"
+             style={{ background: 'linear-gradient(90deg, rgba(68, 52, 68, 0.92) 0%, rgba(38, 33, 42, 0.95) 45%, rgba(18, 18, 22, 0.98) 100%)' }}>
+          {[
+            { id: 'records', label: 'Health Records', icon: FileHeart },
+            { id: 'ai-review', label: 'AI Review', icon: Brain },
+            { id: 'rag', label: 'Secure RAG', icon: Lock },
+            { id: 'report-analysis', label: 'Report Lab', icon: FileUp },
+            { id: 'consents', label: 'Consents', icon: Shield },
+            { id: 'audit', label: 'Audit Trail', icon: FileText },
+            { id: 'ai', label: 'AI Assistant', icon: Sparkles },
+          ].map((tabItem) => {
+            const TabIcon = tabItem.icon;
+            const isTabActive = activeTab === tabItem.id;
+            return (
+              <button
+                key={tabItem.id}
+                onClick={() => setActiveTab(tabItem.id)}
+                title={tabItem.label}
+                className={`inline-flex items-center justify-center rounded-full font-semibold text-sm transition-all duration-300 whitespace-nowrap ${
+                  isTabActive
+                    ? 'px-5 py-2.5 text-white shadow-[0_4px_18px_rgba(124,0,255,0.5)] gap-2.5'
+                    : 'px-4 py-2.5 text-white hover:bg-white/10'
+                }`}
+                style={isTabActive ? { background: 'linear-gradient(135deg, #8814ff 0%, #7400ff 100%)' } : undefined}
+              >
+                <TabIcon className="w-5 h-5 text-white flex-shrink-0" />
+                {isTabActive && <span>{tabItem.label}</span>}
+              </button>
+            );
+          })}
+        </div>
       </div>
+
 
       {/* Content - Records */}
       {activeTab === 'records' && (
@@ -400,7 +789,580 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
         </div>
       )}
 
+      {/* Content - AI Health Review & Prognostic Risk Predictor */}
+      {activeTab === 'ai-review' && (
+        <div className="space-y-6 animate-fade-in">
+          {/* Header Banner */}
+          <div className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-purple-700 via-indigo-700 to-blue-700 p-8 text-white shadow-xl">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-md border border-white/30 text-white flex items-center justify-center shadow-lg">
+                  <Brain className="w-8 h-8" />
+                </div>
+                <div>
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-purple-100 text-xs font-bold mb-1 border border-white/20">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    Autonomous EHR Cross-Correlation Engine
+                  </div>
+                  <h2 className="text-2xl font-black tracking-tight">AI Health Review & Prognostic Risk Predictor</h2>
+                  <p className="text-purple-100 text-xs mt-0.5 max-w-xl">
+                    Reviews your complete health record (diagnoses, prescriptions, vitals, and lab observations) to evaluate organ-system health and forecast preventive risk horizons.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={fetchAiReview}
+                disabled={reviewLoading}
+                className="px-5 py-3 rounded-2xl bg-white/20 hover:bg-white/30 border border-white/30 text-white font-bold text-xs backdrop-blur-md flex items-center gap-2 transition-all self-start md:self-auto shadow-md"
+              >
+                <RefreshCw className={`w-4 h-4 ${reviewLoading ? 'animate-spin' : ''}`} />
+                {reviewLoading ? 'Synthesizing Records...' : 'Re-Run Clinical Review'}
+              </button>
+            </div>
+          </div>
+
+          {reviewLoading && (
+            <div className="p-16 text-center glass-card flex flex-col items-center justify-center space-y-3">
+              <div className="animate-spin rounded-full h-10 w-10 border-4 border-purple-500 border-t-transparent"></div>
+              <p className="text-sm font-bold text-slate-700">Analyzing complete chart, lab trends, and drug interactions...</p>
+              <p className="text-xs text-slate-400">Computing 1-year and 3-year prognostic risk scores</p>
+            </div>
+          )}
+
+          {reviewError && (
+            <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-sm font-semibold flex items-center gap-3">
+              <AlertCircle className="w-5 h-5 flex-shrink-0" />
+              <span>{reviewError}</span>
+            </div>
+          )}
+
+          {reviewData && !reviewLoading && (
+            <div className="space-y-6 animate-slide-up">
+              {/* Overall Clinical Stability & Regimen Score Gauge */}
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-soft md:col-span-2 flex flex-col justify-between">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Overall Health Stability Score
+                    </span>
+                    <span className={`text-xs font-extrabold px-3 py-1 rounded-full ${
+                      reviewData.wellness_score >= 80 ? 'bg-emerald-100 text-emerald-800' :
+                      reviewData.wellness_score >= 60 ? 'bg-amber-100 text-amber-800' :
+                      'bg-red-100 text-red-800'
+                    }`}>
+                      {reviewData.wellness_score >= 80 ? 'STABLE REGIMEN' : reviewData.wellness_score >= 60 ? 'MODERATE ATTENTION' : 'CLINICAL ACTION REQUIRED'}
+                    </span>
+                  </div>
+                  
+                  <div className="flex items-baseline gap-3 my-2">
+                    <span className="text-4xl font-black text-slate-800">{reviewData.wellness_score}</span>
+                    <span className="text-sm font-bold text-slate-400">/ 100 Clinical Index</span>
+                  </div>
+
+                  <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
+                    <div 
+                      className={`h-full rounded-full transition-all duration-1000 ${
+                        reviewData.wellness_score >= 80 ? 'bg-gradient-to-r from-emerald-500 to-teal-500' :
+                        reviewData.wellness_score >= 60 ? 'bg-gradient-to-r from-amber-500 to-orange-500' :
+                        'bg-gradient-to-r from-red-500 to-rose-600'
+                      }`}
+                      style={{ width: `${reviewData.wellness_score}%` }}
+                    />
+                  </div>
+
+                  <p className="text-[11px] text-slate-500 mt-3 font-medium">
+                    Calculated from cross-correlation of your diagnoses, lab values, prescriptions, and reported vitals.
+                  </p>
+                </div>
+
+                <div className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-soft flex flex-col justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Chart Points Scanned</span>
+                  <div className="my-2">
+                    <span className="text-3xl font-black text-indigo-700">
+                      {(reviewData.reviewed_records_count?.conditions || 0) + 
+                       (reviewData.reviewed_records_count?.medications || 0) + 
+                       (reviewData.reviewed_records_count?.observations || 0)}
+                    </span>
+                    <span className="text-xs text-slate-500 block mt-1 font-medium">
+                      {reviewData.reviewed_records_count?.conditions || 0} Conditions &bull; {reviewData.reviewed_records_count?.medications || 0} Medications &bull; {reviewData.reviewed_records_count?.observations || 0} Observations
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-emerald-600 font-bold bg-emerald-50 px-2 py-1 rounded-md inline-block w-fit">
+                    Full Profile Ingested
+                  </span>
+                </div>
+
+                <div className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-soft flex flex-col justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Prognostic Risks Identified</span>
+                  <div className="my-2">
+                    <span className="text-3xl font-black text-purple-700">{reviewData.prognostic_predictions?.length || 0}</span>
+                    <span className="text-xs text-slate-500 block mt-1 font-medium">Early-stage preventive targets</span>
+                  </div>
+                  <span className="text-[10px] text-purple-700 font-bold bg-purple-50 px-2 py-1 rounded-md inline-block w-fit">
+                    AI Forecast Verified
+                  </span>
+                </div>
+              </div>
+
+              {/* System-by-System Organ Review */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                    <Activity className="w-5 h-5 text-indigo-600" />
+                    Organ-System Clinical Review
+                  </h3>
+                  <span className="text-xs font-semibold text-slate-400">Individual organ status & recommendations</span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {reviewData.system_reviews?.map((sys, idx) => (
+                    <div key={idx} className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-soft space-y-3 hover:border-purple-300 transition-all">
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-extrabold text-slate-800 text-base">{sys.system}</h4>
+                        <span className={`text-[11px] font-black uppercase px-2.5 py-1 rounded-full ${
+                          sys.status === 'Optimal' || sys.status === 'Safe' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                          sys.status === 'Monitoring Needed' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+                          'bg-red-50 text-red-700 border border-red-200'
+                        }`}>
+                          {sys.status} ({sys.score}/100)
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-600 leading-relaxed font-medium bg-slate-50 p-3 rounded-2xl border border-slate-100">
+                        {sys.summary}
+                      </p>
+
+                      <div className="text-xs text-purple-900 bg-purple-50/70 p-3 rounded-2xl border border-purple-100/80">
+                        <strong>Clinical Target:</strong> {sys.recommendation}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Prognostic Risk Predictions */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                    <TrendingUp className="w-5 h-5 text-purple-600" />
+                    Prognostic Health Risk Predictions (1 to 3 Year Horizons)
+                  </h3>
+                  <span className="text-xs font-semibold text-slate-400">Empirical risk modeling</span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {reviewData.prognostic_predictions?.map((pred, idx) => (
+                    <div key={idx} className="p-5 rounded-3xl bg-gradient-to-br from-white to-purple-50/40 border border-purple-200/80 shadow-soft space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 bg-purple-100 px-2 py-0.5 rounded-md inline-block mb-1">
+                            {pred.timeframe}
+                          </span>
+                          <h4 className="font-extrabold text-slate-900 text-base">{pred.condition}</h4>
+                        </div>
+                        <span className={`text-xs font-black uppercase px-3 py-1 rounded-full ${
+                          pred.risk_tier === 'HIGH' ? 'bg-red-100 text-red-800 border border-red-200' :
+                          pred.risk_tier === 'MODERATE' ? 'bg-amber-100 text-amber-800 border border-amber-200' :
+                          'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                        }`}>
+                          {pred.probability} ({pred.risk_tier})
+                        </span>
+                      </div>
+
+                      {pred.drivers && (
+                        <div className="text-xs text-slate-600">
+                          <strong className="text-slate-800">Key Clinical Drivers:</strong> {pred.drivers.join(', ')}
+                        </div>
+                      )}
+
+                      {pred.model_provenance && (
+                        <div className="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                          <span className="font-semibold text-slate-700">Model Provenance:</span> {pred.model_provenance}
+                        </div>
+                      )}
+
+                      <div className="text-xs text-slate-700 bg-white p-3 rounded-2xl border border-purple-100 shadow-2xs">
+                        <strong className="text-purple-800">Recommended Preventive Protocol:</strong> {pred.preventive_actions}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Clinical Decision Support Disclaimer */}
+                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-3 mt-4">
+                  <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="block font-bold mb-0.5">Clinical Decision Support Notice:</strong>
+                    Machine learning risk forecasts are statistical decision-support aids trained on reference clinical cohorts. They are not definitive diagnoses. All clinical interventions and interpretations require verification by a licensed medical practitioner.
+                  </div>
+                </div>
+              </div>
+
+              {/* Preventive Lifestyle Action Plan */}
+              {reviewData.lifestyle_action_plan && (
+                <div className="glass-card p-6 md:p-8 space-y-4">
+                  <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-indigo-600" />
+                    Personalized Preventive Action Plan
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {reviewData.lifestyle_action_plan.map((item, idx) => (
+                      <div key={idx} className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-2xs space-y-2">
+                        <span className="text-xs font-extrabold text-indigo-700 uppercase tracking-wider block">
+                          {item.category}
+                        </span>
+                        <p className="text-xs text-slate-600 leading-relaxed font-medium">
+                          {item.target}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-slate-500 text-xs text-center font-medium">
+                {reviewData.disclaimer}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Content - Secure RAG Knowledge Assistant & Add Records */}
+      {activeTab === 'rag' && (
+        <div className="space-y-6 animate-fade-in">
+          {/* Security & Confidentiality Protocol Shield Banner */}
+          <div className="p-6 rounded-3xl bg-gradient-to-r from-emerald-800 via-teal-800 to-slate-900 text-white shadow-xl space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-md border border-white/30 text-white flex items-center justify-center shadow-lg">
+                  <Lock className="w-8 h-8 text-emerald-300" />
+                </div>
+                <div>
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-200 text-xs font-bold mb-1 border border-emerald-400/30">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
+                    Confidentiality & Cryptographic Isolation Active
+                  </div>
+                  <h2 className="text-2xl font-black tracking-tight">Secure RAG & Encrypted Record Store</h2>
+                  <p className="text-emerald-100 text-xs mt-0.5 max-w-xl">
+                    Ask questions grounded in your confidential records or securely add new health entries. All chunks are verified via SHA-256 tamper-proof checksums.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => { setAddRecordModal(true); setAddRecordSuccess(null); }}
+                className="px-5 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs shadow-lg shadow-emerald-500/30 flex items-center gap-2 transition-all self-start md:self-auto hover:-translate-y-0.5"
+              >
+                <PlusCircle className="w-4 h-4" />
+                Add Health Record (Encrypted)
+              </button>
+            </div>
+
+            {/* Security Pillars Badges */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pt-3 border-t border-emerald-700/60 text-[11px]">
+              <div className="p-2 rounded-xl bg-white/10 backdrop-blur-sm border border-white/10 flex items-center gap-2">
+                <Fingerprint className="w-4 h-4 text-emerald-300 flex-shrink-0" />
+                <span>SHA-256 Tamper Proofing</span>
+              </div>
+              <div className="p-2 rounded-xl bg-white/10 backdrop-blur-sm border border-white/10 flex items-center gap-2">
+                <Database className="w-4 h-4 text-emerald-300 flex-shrink-0" />
+                <span>UUID-Partitioned Store</span>
+              </div>
+              <div className="p-2 rounded-xl bg-white/10 backdrop-blur-sm border border-white/10 flex items-center gap-2">
+                <Lock className="w-4 h-4 text-emerald-300 flex-shrink-0" />
+                <span>AES-256 Storage Shield</span>
+              </div>
+              <div className="p-2 rounded-xl bg-white/10 backdrop-blur-sm border border-white/10 flex items-center gap-2">
+                <Shield className="w-4 h-4 text-emerald-300 flex-shrink-0" />
+                <span>Zero Cross-Tenant Leakage</span>
+              </div>
+            </div>
+          </div>
+
+          {/* RAG Query Engine Section */}
+          <div className="glass-card p-6 md:p-8 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                  <Search className="w-5 h-5 text-emerald-600" />
+                  Semantic Record Retrieval (RAG)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Type questions in plain English. The RAG pipeline retrieves exact matching medical chunks and provides verified citations.
+                </p>
+              </div>
+
+              <span className="text-xs font-bold text-slate-400">
+                Patient Index: {patient.source_id}
+              </span>
+            </div>
+
+            {/* Quick Query Suggestions */}
+            <div className="flex flex-wrap gap-2">
+              {[
+                "What is my latest blood pressure and glucose reading?",
+                "List all my active prescriptions and dosage instructions",
+                "What chronic medical conditions are currently documented?",
+                "Are there any drug allergies recorded on my file?",
+                "Review my kidney filtration and creatinine history"
+              ].map((chip, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => handleSecureRagQuery(null, chip)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-200 border border-slate-200 text-slate-600 text-xs font-semibold transition-colors text-left"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+
+            {/* Query Form */}
+            <form onSubmit={handleSecureRagQuery} className="flex gap-3">
+              <input
+                type="text"
+                value={ragQuery}
+                onChange={(e) => setRagQuery(e.target.value)}
+                placeholder="Ask about your test results, conditions, or medications..."
+                className="flex-1 px-4 py-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-sm font-medium transition-all"
+                disabled={ragLoading}
+              />
+              <button
+                type="submit"
+                disabled={!ragQuery.trim() || ragLoading}
+                className="px-6 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md shadow-emerald-600/30 transition-all flex items-center gap-2 disabled:opacity-50"
+              >
+                {ragLoading ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Searching Chunks...
+                  </>
+                ) : (
+                  <>
+                    <Search className="w-4 h-4" />
+                    Query RAG
+                  </>
+                )}
+              </button>
+            </form>
+
+            {ragError && (
+              <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{ragError}</span>
+              </div>
+            )}
+
+            {/* RAG Results Display */}
+            {ragResult && (
+              <div className="space-y-6 pt-4 border-t border-slate-100 animate-slide-up">
+                {/* Grounded AI Response Box */}
+                <div className="p-6 rounded-3xl bg-slate-900 text-white shadow-xl space-y-4">
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <span className="flex items-center gap-1.5 font-bold text-emerald-400">
+                      <ShieldCheck className="w-4 h-4" />
+                      Grounded Confidential Synthesis
+                    </span>
+                    <span>Audit Trail ID: {ragResult.security_metadata?.audit_trail_id}</span>
+                  </div>
+
+                  <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line font-normal">
+                    {ragResult.grounded_response || ragResult.answer}
+                  </p>
+                </div>
+
+                {/* Retrieved Verified Chunks Grid */}
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                      <Database className="w-4 h-4 text-emerald-600" />
+                      Retrieved & Cryptographically Verified Chunks ({(ragResult.retrieved_chunks || ragResult.citations)?.length || 0})
+                    </h4>
+                    <span className="text-[11px] font-semibold text-slate-400">Ranked by BM25 Relevance</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {(ragResult.retrieved_chunks || ragResult.citations)?.map((chunk, idx) => (
+                      <div key={idx} className="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                            (chunk.type || chunk.category) === 'LAB_RESULT' || (chunk.type || chunk.category) === 'Observation' ? 'bg-purple-100 text-purple-800' :
+                            (chunk.type || chunk.category) === 'PRESCRIPTION' || (chunk.type || chunk.category) === 'Medication' ? 'bg-blue-100 text-blue-800' :
+                            (chunk.type || chunk.category) === 'CONDITION' || (chunk.type || chunk.category) === 'Condition' ? 'bg-red-100 text-red-800' :
+                            'bg-slate-100 text-slate-800'
+                          }`}>
+                            {chunk.type || chunk.category}
+                          </span>
+                          <span className="text-[11px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-bold">
+                            {(chunk.integrity_hash || chunk.sha256_hash)?.substring(0, 16)}...
+                          </span>
+                        </div>
+
+                        <h5 className="font-bold text-slate-800 text-xs">{chunk.title || chunk.chunk_id}</h5>
+                        <p className="text-xs text-slate-600 leading-relaxed font-medium">{chunk.text || chunk.snippet}</p>
+
+                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
+                          <span>Date: {chunk.date || 'Active Record'}</span>
+                          <span className="text-emerald-600 font-bold">Confidentiality: RESTRICTED-PHI</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Add Health Record Modal */}
+      {addRecordModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden animate-slide-up border border-slate-100">
+            <div className="p-6 bg-gradient-to-r from-emerald-700 to-teal-800 text-white flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-200 bg-white/10 px-2.5 py-0.5 rounded-full inline-block mb-1">
+                  Secure RAG Record Ingestion
+                </span>
+                <h3 className="text-xl font-bold">Add Health Record to Chart</h3>
+              </div>
+              <button onClick={() => setAddRecordModal(false)} className="text-white/80 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddSecureRecord} className="p-6 space-y-4">
+              {addRecordSuccess && (
+                <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold space-y-1">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <span>{addRecordSuccess.message}</span>
+                  </div>
+                  <div className="text-[11px] font-mono text-emerald-700">
+                    Integrity Hash: {addRecordSuccess.integrity_hash}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Record Category
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNewRecordType('observation')}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-colors ${
+                      newRecordType === 'observation' ? 'bg-emerald-50 border-emerald-500 text-emerald-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    Lab / Vital
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewRecordType('condition')}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-colors ${
+                      newRecordType === 'condition' ? 'bg-emerald-50 border-emerald-500 text-emerald-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    Condition
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewRecordType('note')}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-colors ${
+                      newRecordType === 'note' ? 'bg-emerald-50 border-emerald-500 text-emerald-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    Clinical Note
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  {newRecordType === 'observation' ? 'Test or Vital Name' : newRecordType === 'condition' ? 'Condition or Symptom' : 'Encounter Subject'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder={newRecordType === 'observation' ? 'e.g. Fasting Glucose, Blood Pressure, SpO2' : 'e.g. Chronic Migraine, Asthma flare'}
+                  value={newRecordTitle}
+                  onChange={(e) => setNewRecordTitle(e.target.value)}
+                  className="w-full p-3 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                />
+              </div>
+
+              {newRecordType === 'observation' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Recorded Value
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 110, 130/85, 98"
+                      value={newRecordValue}
+                      onChange={(e) => setNewRecordValue(e.target.value)}
+                      className="w-full p-3 rounded-xl border border-slate-200 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Units
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. mg/dL, mmHg, %"
+                      value={newRecordUnits}
+                      onChange={(e) => setNewRecordUnits(e.target.value)}
+                      className="w-full p-3 rounded-xl border border-slate-200 text-sm"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Clinical Notes / Context
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="Optional clinical notes or observations..."
+                  value={newRecordNotes}
+                  onChange={(e) => setNewRecordNotes(e.target.value)}
+                  className="w-full p-3 rounded-xl border border-slate-200 text-sm resize-none"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setAddRecordModal(false)}
+                  className="btn-secondary flex-1 py-3 text-xs font-bold"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={addRecordLoading || !newRecordTitle.trim()}
+                  className="btn-primary flex-1 py-3 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center gap-2"
+                >
+                  <Lock className="w-4 h-4" />
+                  {addRecordLoading ? 'Encrypting & Storing...' : 'Save & Index with RAG'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Content - Consents */}
+
       {activeTab === 'consents' && (
         <div className="glass-card overflow-hidden">
           <div className="px-6 py-6 border-b border-white/40 bg-white/50 backdrop-blur-md flex items-center justify-between">
@@ -429,10 +1391,11 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
                     <h3 className="font-extrabold text-slate-800 text-xl">{req.doctor_name || 'Doctor'}</h3>
                     <span className={`px-3 py-1 text-xs font-bold rounded-full border ${
                       req.status === 'approved' ? 'bg-green-50 text-green-700 border-green-200' :
-                      req.status === 'revoked' ? 'bg-red-50 text-red-700 border-red-200' :
+                      req.status === 'rejected' ? 'bg-red-50 text-red-700 border-red-200' :
+                      req.status === 'revoked' ? 'bg-slate-100 text-slate-700 border-slate-300' :
                       'bg-amber-50 text-amber-700 border-amber-200'
                     }`}>
-                      {req.status.toUpperCase()}
+                      {req.status === 'pending' ? 'PENDING AUTHORIZATION' : req.status.toUpperCase()}
                     </span>
                     {req.is_break_glass && <span className="px-3 py-1 text-xs font-bold rounded-full bg-red-600 text-white shadow-sm shadow-red-500/30">EMERGENCY OVERRIDE</span>}
                   </div>
@@ -453,10 +1416,10 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
                   {req.status === 'pending' && (
                     <>
                       <button onClick={() => handleAction(req.id, 'approve')} className="btn-primary py-3 px-4 flex justify-center items-center shadow-lg shadow-primary-500/20 text-sm font-bold">
-                        <Check className="h-5 w-5 mr-2" /> Approve
+                        <Check className="h-5 w-5 mr-2" /> Accept Access
                       </button>
-                      <button onClick={() => handleAction(req.id, 'revoke')} className="btn-danger py-3 px-4 flex justify-center items-center shadow-lg shadow-red-500/20 text-sm font-bold">
-                        <X className="h-5 w-5 mr-2" /> Deny
+                      <button onClick={() => handleAction(req.id, 'reject')} className="btn-danger py-3 px-4 flex justify-center items-center shadow-lg shadow-red-500/20 text-sm font-bold">
+                        <X className="h-5 w-5 mr-2" /> Deny Access
                       </button>
                     </>
                   )}
@@ -465,9 +1428,9 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
                       <X className="h-5 w-5 mr-2" /> Revoke Access
                     </button>
                   )}
-                  {req.status === 'revoked' && (
-                    <button onClick={() => handleAction(req.id, 'approve')} className="px-4 py-3 bg-white text-slate-700 font-bold rounded-xl border-2 border-slate-200 hover:bg-slate-50 transition-colors shadow-sm text-sm flex items-center justify-center">
-                      <Check className="h-5 w-5 mr-2" /> Re-Approve
+                  {(req.status === 'revoked' || req.status === 'rejected') && (
+                    <button onClick={() => handleAction(req.id, 'approve')} className="px-4 py-3 bg-white text-emerald-700 font-bold rounded-xl border-2 border-emerald-200 hover:bg-emerald-50 transition-colors shadow-sm text-sm flex items-center justify-center">
+                      <Check className="h-5 w-5 mr-2" /> Grant Access
                     </button>
                   )}
                 </div>
@@ -799,12 +1762,16 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
           <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-slate-50/50">
             {chatHistory.map((msg, idx) => (
               <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[75%] p-4 rounded-2xl shadow-sm ${
+                <div className={`p-4 rounded-2xl shadow-sm ${
                   msg.role === 'user' 
-                    ? 'bg-primary-600 text-white rounded-tr-sm' 
-                    : 'bg-white border border-slate-200 text-slate-800 rounded-tl-sm'
+                    ? 'max-w-[75%] bg-primary-600 text-white rounded-tr-sm text-sm' 
+                    : 'max-w-[88%] bg-white border border-slate-200/90 text-slate-800 rounded-tl-sm shadow-md shadow-slate-100'
                 }`}>
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed">{msg.content}</p>
+                  {msg.role === 'user' ? (
+                    <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                  ) : (
+                    <FormattedAiMessage content={msg.content} />
+                  )}
                 </div>
               </div>
             ))}
@@ -814,6 +1781,7 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
                   <div className="w-2 h-2 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
                   <div className="w-2 h-2 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
                   <div className="w-2 h-2 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+                  <span className="text-xs text-purple-600 font-semibold pl-2">AI is analyzing clinical data...</span>
                 </div>
               </div>
             )}
@@ -824,7 +1792,17 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
               type="button"
               disabled={chatLoading}
               onClick={() => {
-                setChatInput('Please analyze all my health records and provide suggestions.');
+                sendMessage(null, 'Please predict my type 2 diabetes risk based on my health records and lab values.');
+              }}
+              className="text-xs bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold px-3 py-1.5 rounded-lg border border-rose-300 transition-colors shadow-xs flex items-center gap-1.5"
+            >
+              <span>🩸</span> Predict My Diabetes Risk
+            </button>
+            <button
+              type="button"
+              disabled={chatLoading}
+              onClick={() => {
+                sendMessage(null, 'Please analyze all my health records and provide suggestions.');
               }}
               className="text-xs bg-white hover:bg-purple-50 text-purple-700 font-semibold px-3 py-1.5 rounded-lg border border-purple-200 transition-colors shadow-xs"
             >
@@ -834,7 +1812,7 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
               type="button"
               disabled={chatLoading}
               onClick={() => {
-                setChatInput('Review my active medications and give safety suggestions.');
+                sendMessage(null, 'Review my active medications and give safety suggestions.');
               }}
               className="text-xs bg-white hover:bg-indigo-50 text-indigo-700 font-semibold px-3 py-1.5 rounded-lg border border-indigo-200 transition-colors shadow-xs"
             >
@@ -844,21 +1822,21 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
               type="button"
               disabled={chatLoading}
               onClick={() => {
-                setChatInput('Give me clinical dietary and lifestyle suggestions based on my diagnosis.');
+                sendMessage(null, 'How are my blood pressure and latest lab values looking?');
               }}
-              className="text-xs bg-white hover:bg-emerald-50 text-emerald-700 font-semibold px-3 py-1.5 rounded-lg border border-emerald-200 transition-colors shadow-xs"
+              className="text-xs bg-white hover:bg-blue-50 text-blue-700 font-semibold px-3 py-1.5 rounded-lg border border-blue-200 transition-colors shadow-xs"
             >
-              🥗 Personalized Diet Suggestions
+              ❤️ Blood Pressure & Labs
             </button>
             <button
               type="button"
               disabled={chatLoading}
               onClick={() => {
-                setChatInput('How are my blood pressure and latest lab values looking?');
+                sendMessage(null, 'Give me clinical dietary and lifestyle suggestions based on my diagnosis.');
               }}
-              className="text-xs bg-white hover:bg-rose-50 text-rose-700 font-semibold px-3 py-1.5 rounded-lg border border-rose-200 transition-colors shadow-xs"
+              className="text-xs bg-white hover:bg-emerald-50 text-emerald-700 font-semibold px-3 py-1.5 rounded-lg border border-emerald-200 transition-colors shadow-xs"
             >
-              ❤️ Blood Pressure & Labs
+              🥗 Personalized Diet Suggestions
             </button>
           </div>
 

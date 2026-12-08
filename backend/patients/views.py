@@ -1,8 +1,16 @@
 from rest_framework import viewsets
-from .models import Patient
-from .serializers import PatientSerializer
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied
+from io import BytesIO
+import qrcode
+from django.http import HttpResponse
 
-from users.permissions import IsDoctorOrPatient
+from .models import Patient, PatientHealthID
+from .serializers import PatientSerializer
+from users.permissions import IsDoctorOrPatient, IsDoctor, IsPatient
+from audit.models import AuditLog
+
 
 class PatientViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Patient.objects.all()
@@ -10,19 +18,33 @@ class PatientViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsDoctorOrPatient]
 
     def get_queryset(self):
-        if self.request.user.role == 'patient':
-            return self.queryset.filter(user=self.request.user)
-        return self.queryset
+        user = self.request.user
+        if not user or not user.is_authenticated:
+            return self.queryset.none()
 
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.response import Response
-from .models import PatientHealthID
-from users.permissions import IsDoctor
+        if user.role == 'patient':
+            if hasattr(user, 'patient'):
+                return self.queryset.filter(user=user)
+            return self.queryset.none()
+
+        if user.role == 'doctor':
+            if hasattr(user, 'doctor'):
+                return self.queryset.all()
+            return self.queryset.none()
+
+        if user.is_staff or user.is_superuser:
+            return self.queryset.all()
+
+        return self.queryset.none()
+
 
 @api_view(['POST'])
 @permission_classes([IsDoctor])
 def resolve_health_id(request):
-    health_id_str = request.data.get('health_id')
+    if not hasattr(request.user, 'doctor'):
+        raise PermissionDenied("Only verified doctors can scan Patient Health IDs.")
+
+    health_id_str = request.data.get('health_id', '').strip()
     if not health_id_str:
         return Response({"error": "health_id is required"}, status=400)
         
@@ -30,12 +52,11 @@ def resolve_health_id(request):
         health_id_obj = PatientHealthID.objects.get(health_id_str=health_id_str)
         patient = health_id_obj.patient
         
-        from audit.models import AuditLog
         AuditLog.objects.create(
             action='HEALTH_ID_SCANNED',
             patient=patient,
-            doctor=request.user.doctor if hasattr(request.user, 'doctor') else None,
-            hospital=request.user.doctor.hospital if hasattr(request.user, 'doctor') else None,
+            doctor=request.user.doctor,
+            hospital=request.user.doctor.hospital,
             metadata={"health_id_str": health_id_str}
         )
         
@@ -49,14 +70,13 @@ def resolve_health_id(request):
     except PatientHealthID.DoesNotExist:
         return Response({"error": "Invalid Health ID"}, status=404)
 
-import qrcode
-from io import BytesIO
-from django.http import HttpResponse
-from users.permissions import IsPatient
 
 @api_view(['GET'])
 @permission_classes([IsPatient])
 def get_health_id_qr(request):
+    if not hasattr(request.user, 'patient'):
+        raise PermissionDenied("Only registered patients have Health ID QR codes.")
+
     patient = request.user.patient
     health_id_obj, _ = PatientHealthID.objects.get_or_create(patient=patient)
     

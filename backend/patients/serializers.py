@@ -2,6 +2,8 @@ from rest_framework import serializers
 from .models import Patient
 from users.models import Hospital
 
+import datetime
+
 class HospitalSerializer(serializers.ModelSerializer):
     class Meta:
         model = Hospital
@@ -12,10 +14,50 @@ class PatientSerializer(serializers.ModelSerializer):
     access_state = serializers.SerializerMethodField()
     primary_condition = serializers.SerializerMethodField()
     disease_category = serializers.SerializerMethodField()
+    age = serializers.SerializerMethodField()
+    health_id = serializers.SerializerMethodField()
+    conditions_count = serializers.SerializerMethodField()
+    prescriptions_count = serializers.SerializerMethodField()
+    allergies_count = serializers.SerializerMethodField()
+    allergies_list = serializers.SerializerMethodField()
+    encounters_count = serializers.SerializerMethodField()
+    latest_visit = serializers.SerializerMethodField()
     
     class Meta:
         model = Patient
         fields = '__all__'
+
+    def get_age(self, obj):
+        if not obj.dob:
+            return None
+        today = datetime.date.today()
+        return today.year - obj.dob.year - ((today.month, today.day) < (obj.dob.month, obj.dob.day))
+
+    def get_health_id(self, obj):
+        if hasattr(obj, 'health_id') and obj.health_id:
+            return obj.health_id.health_id_str
+        return None
+
+    def get_conditions_count(self, obj):
+        return obj.conditions.count()
+
+    def get_prescriptions_count(self, obj):
+        return obj.prescriptions.count()
+
+    def get_allergies_count(self, obj):
+        return obj.allergies.count()
+
+    def get_allergies_list(self, obj):
+        return list(obj.allergies.values_list('allergen', flat=True)[:3])
+
+    def get_encounters_count(self, obj):
+        return obj.encounters.count()
+
+    def get_latest_visit(self, obj):
+        enc = obj.encounters.order_by('-start_date').first()
+        if enc and enc.start_date:
+            return enc.start_date.strftime('%Y-%m-%d')
+        return None
         
     def get_primary_condition(self, obj):
         cond = obj.conditions.order_by('-onset_date').first()

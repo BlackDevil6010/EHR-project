@@ -1,6 +1,14 @@
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
+from rest_framework import status
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework_simplejwt.tokens import RefreshToken
+import uuid
+
+from users.models import User, Doctor, Hospital, Notification
+from patients.models import Patient
+from users.permissions import IsDoctor
 
 @api_view(['GET', 'PUT', 'PATCH'])
 @permission_classes([IsAuthenticated])
@@ -11,7 +19,6 @@ def current_user(request):
         first_name = request.data.get('first_name')
         last_name = request.data.get('last_name')
         email = request.data.get('email')
-        phone = request.data.get('phone', '')
         
         if email is not None:
             user.email = email
@@ -54,6 +61,7 @@ def current_user(request):
         data['specialty'] = doc.specialty or 'General Medicine'
         data['hospital'] = doc.hospital.name if doc.hospital else 'General Hospital'
         data['hospital_id'] = str(doc.hospital.id) if doc.hospital else None
+        data['is_verified'] = doc.is_verified
     elif user.role == 'patient' and hasattr(user, 'patient'):
         p = user.patient
         data['patient_id'] = str(p.id)
@@ -69,9 +77,6 @@ def current_user(request):
             data['health_id'] = p.health_id.health_id_str
     return Response(data)
 
-from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework import status
-
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def logout_view(request):
@@ -80,7 +85,6 @@ def logout_view(request):
         token = RefreshToken(refresh_token)
         token.blacklist()
         
-        # Blacklist the access token too using cache
         from django.core.cache import cache
         auth_header = request.headers.get('Authorization')
         if auth_header and auth_header.startswith('Bearer '):
@@ -88,106 +92,103 @@ def logout_view(request):
             cache.set(f"blacklisted_{access_token}", True, timeout=3600)
             
         return Response(status=status.HTTP_205_RESET_CONTENT)
-    except Exception as e:
+    except Exception:
         return Response(status=status.HTTP_400_BAD_REQUEST)
 
-from users.permissions import IsDoctor
-
 @api_view(['POST'])
-@permission_classes([IsDoctor])
+@permission_classes([AllowAny])
 def demo_login_as_patient(request, patient_id):
-    from patients.models import Patient
-    from django.shortcuts import get_object_or_404
-    patient = get_object_or_404(Patient, id=patient_id)
-    user = patient.user
-    if not user:
-        from users.models import User
-        import uuid
-        username = f"demo_pt_{str(uuid.uuid4())[:8]}"
-        user = User.objects.create_user(username=username, password='password123', role='patient')
-        patient.user = user
-        patient.save()
-        
-    refresh = RefreshToken.for_user(user)
-    
-    return Response({
-        'refresh': str(refresh),
-        'access': str(refresh.access_token),
-        'user': {
-            'id': user.id,
-            'username': user.username,
-            'role': user.role,
-            'patient_id': str(patient.id),
-            'name': f"{patient.first_name} {patient.last_name}"
-        }
-    })
+    """
+    Impersonation endpoint is permanently rejected in secure operation.
+    """
+    raise PermissionDenied("Patient impersonation is prohibited for clinical safety and HIPAA compliance.")
 
 @api_view(['POST'])
-@permission_classes([])
+@permission_classes([AllowAny])
 def register_view(request):
-    try:
-        username = request.data.get('username')
-        password = request.data.get('password')
-        role = request.data.get('role')
-        first_name = request.data.get('first_name', '')
-        last_name = request.data.get('last_name', '')
+    """
+    Public registration endpoint with strict role validation.
+    - Prevents privilege escalation (rejects admin/staff self-assignment).
+    - Requires independent administrator verification for doctor accounts (is_verified=False).
+    - Does NOT auto-create unauthorized patient access grants.
+    """
+    username = request.data.get('username', '').strip()
+    password = request.data.get('password', '')
+    role = request.data.get('role', 'patient').strip().lower()
+    first_name = request.data.get('first_name', '').strip()
+    last_name = request.data.get('last_name', '').strip()
+    
+    if not username or not password:
+        return Response({'error': 'Username and password are required.'}, status=status.HTTP_400_BAD_REQUEST)
         
-        if not username or not password or not role:
-            return Response({'error': 'Username, password, and role are required.'}, status=status.HTTP_400_BAD_REQUEST)
-            
-        if role not in ['patient', 'doctor']:
-            return Response({'error': 'Invalid role.'}, status=status.HTTP_400_BAD_REQUEST)
-            
-        from users.models import User, Doctor
-        from patients.models import Patient
+    # Prevent privilege escalation: only patient self-registration or pending doctor onboarding allowed
+    if role in ['admin', 'hospital_admin', 'staff', 'superuser']:
+        return Response({'error': 'Privileged roles cannot be self-assigned via public registration.'}, status=status.HTTP_400_BAD_REQUEST)
         
-        if User.objects.filter(username=username).exists():
-            return Response({'error': 'Username already exists.'}, status=status.HTTP_400_BAD_REQUEST)
-            
-        user = User.objects.create_user(username=username, password=password, role=role)
+    if role not in ['patient', 'doctor']:
+        return Response({'error': 'Invalid role specified.'}, status=status.HTTP_400_BAD_REQUEST)
         
-        if role == 'patient':
-            Patient.objects.create(user=user, first_name=first_name, last_name=last_name)
-            user.save()
-        elif role == 'doctor':
-            import uuid
-            from users.models import Hospital
-            from consent.models import AccessGrant
-            from django.utils import timezone
-            from datetime import timedelta
-            
-            source_id = str(uuid.uuid4())
-            raw_doc_name = f"{first_name} {last_name}".strip() or username
-            doc_name = raw_doc_name if raw_doc_name.lower().startswith('dr.') else f"Dr. {raw_doc_name}"
-            
-            default_hospital = Hospital.objects.first()
-            doctor = Doctor.objects.create(
-                name=doc_name,
-                source_id=source_id,
-                user=user,
-                hospital=default_hospital,
-                specialty="General Medicine"
-            )
-            
-            # Automatically provision access grants for existing patients for smooth demo/clinical testing
-            for patient in Patient.objects.all():
-                AccessGrant.objects.get_or_create(
-                    patient=patient,
-                    doctor=doctor,
-                    defaults={
-                        'hospital': default_hospital,
-                        'scope': ['medical_history', 'lab_reports', 'prescriptions'],
-                        'purpose': 'Direct Care & Clinical Review',
-                        'status': 'approved',
-                        'approval_date': timezone.now(),
-                        'expiry_date': timezone.now() + timedelta(days=365)
-                    }
-                )
-            
-        return Response({'status': 'Registration successful'}, status=status.HTTP_201_CREATED)
-    except Exception as e:
-        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-from users.models import Notification
+    if User.objects.filter(username=username).exists():
+        return Response({'error': 'Username already exists.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Never allow client-supplied is_staff or is_superuser
+    user = User.objects.create_user(
+        username=username,
+        password=password,
+        role=role,
+        is_staff=False,
+        is_superuser=False
+    )
+    
+    if role == 'patient':
+        gender = request.data.get('gender', '')
+        dob = request.data.get('dob') or None
+        blood_group = request.data.get('blood_group', '')
+        address = request.data.get('address', '')
+        hospital_name = request.data.get('hospital_name')
+        primary_hospital = None
+        if hospital_name:
+            primary_hospital = Hospital.objects.filter(name__icontains=hospital_name).first()
+        if not primary_hospital:
+            primary_hospital = Hospital.objects.first()
+
+        Patient.objects.create(
+            user=user,
+            first_name=first_name or username,
+            last_name=last_name,
+            gender=gender,
+            dob=dob,
+            blood_group=blood_group,
+            address=address,
+            primary_hospital=primary_hospital
+        )
+        return Response({'status': 'Patient registration successful. You can now log in.'}, status=status.HTTP_201_CREATED)
+
+    elif role == 'doctor':
+        # New doctor accounts require administrator verification
+        source_id = str(uuid.uuid4())
+        raw_doc_name = f"{first_name} {last_name}".strip() or username
+        doc_name = raw_doc_name if raw_doc_name.lower().startswith('dr.') else f"Dr. {raw_doc_name}"
+        specialty = request.data.get('specialty', 'General Medicine')
+        hospital_name = request.data.get('hospital_name')
+        selected_hospital = None
+        if hospital_name:
+            selected_hospital = Hospital.objects.filter(name__icontains=hospital_name).first()
+        if not selected_hospital:
+            selected_hospital = Hospital.objects.first()
+
+        Doctor.objects.create(
+            name=doc_name,
+            source_id=source_id,
+            user=user,
+            hospital=selected_hospital,
+            specialty=specialty,
+            is_verified=False  # Must be approved by administrator
+        )
+        return Response({
+            'status': 'Doctor account registration submitted. Account is pending administrative verification before clinical access is granted.'
+        }, status=status.HTTP_201_CREATED)
+
 from rest_framework import viewsets, mixins
 from rest_framework.decorators import action
 
@@ -215,7 +216,7 @@ class NotificationViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
             n.is_read = True
             n.save()
             return Response({'status': 'ok'})
-        except:
+        except Exception:
             return Response({'error': 'not found'}, status=status.HTTP_404_NOT_FOUND)
             
     @action(detail=False, methods=['post'])
@@ -232,7 +233,7 @@ class SpecialistSearchView(APIView):
         specialty = request.query_params.get('specialty', '').lower()
         name = request.query_params.get('name', '').lower()
         
-        qs = Doctor.objects.all()
+        qs = Doctor.objects.filter(is_verified=True)
         if specialty:
             qs = qs.filter(specialty__icontains=specialty)
         if name:

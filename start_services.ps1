@@ -1,8 +1,8 @@
-﻿# MediLink One-Click Startup Script
+# MediLink One-Click Startup Script
 $ErrorActionPreference = "Stop"
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$env:Path = "$env:LOCALAPPDATA\Programs\nodejs;$env:Path"
+$env:Path = "C:\Program Files\nodejs;$env:LOCALAPPDATA\Programs\nodejs;$env:Path"
 
 Write-Host "=========================================" -ForegroundColor Cyan
 Write-Host "       Starting MediLink Services        " -ForegroundColor Cyan
@@ -10,8 +10,8 @@ Write-Host "=========================================" -ForegroundColor Cyan
 
 # 1. Start AI Engine (Port 8002)
 Write-Host "`n[1/3] Starting AI Engine (FastAPI on :8002)..." -ForegroundColor Yellow
-$aiProcess = Start-Process -FilePath "$scriptDir\backend\venv\Scripts\uvicorn.exe" `
-    -ArgumentList "app.main:app --host 127.0.0.1 --port 8002" `
+$aiProcess = Start-Process -FilePath "$scriptDir\backend\venv\Scripts\python.exe" `
+    -ArgumentList "-m uvicorn app.main:app --host 127.0.0.1 --port 8002" `
     -WorkingDirectory "$scriptDir\ai-engine" `
     -PassThru
 

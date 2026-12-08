@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Calendar, FileText, Activity, AlertTriangle, Pill, ShieldAlert, CheckCircle, User, Sparkles, Stethoscope, Send, AlertOctagon, CheckSquare, Copy, Check, Clock, Info } from 'lucide-react';
+import { ChevronLeft, Calendar, FileText, Activity, AlertTriangle, Pill, ShieldAlert, CheckCircle, User, Sparkles, Stethoscope, Send, AlertOctagon, CheckSquare, Copy, Check, Clock, Info, X, PlusCircle, Download, Code } from 'lucide-react';
 import api from '../../api';
 
 export default function PatientDetails() {
@@ -28,6 +28,21 @@ export default function PatientDetails() {
   const [isBreakGlass, setIsBreakGlass] = useState(false);
   const [justification, setJustification] = useState('');
 
+  // Add Clinical Record Modal State
+  const [addRecordModal, setAddRecordModal] = useState(false);
+  const [newRecordType, setNewRecordType] = useState('observation');
+  const [newRecordTitle, setNewRecordTitle] = useState('');
+  const [newRecordValue, setNewRecordValue] = useState('');
+  const [newRecordUnits, setNewRecordUnits] = useState('');
+  const [newRecordNotes, setNewRecordNotes] = useState('');
+  const [addingRecord, setAddingRecord] = useState(false);
+
+  // HL7 FHIR R4 Export Modal State
+  const [fhirModal, setFhirModal] = useState(false);
+  const [fhirBundle, setFhirBundle] = useState(null);
+  const [fhirLoading, setFhirLoading] = useState(false);
+  const [copiedFhir, setCopiedFhir] = useState(false);
+
   useEffect(() => {
     const fetchPatientData = async () => {
       try {
@@ -40,34 +55,37 @@ export default function PatientDetails() {
             return;
         }
 
-        // Fetch records
+        // Fetch records safely with fallbacks so partial access doesn't break the UI
         const [encRes, condRes, obsRes, rxRes, allRes, insightsRes, timelineRes] = await Promise.all([
-          api.get(`patients/${id}/encounters/`),
-          api.get(`patients/${id}/conditions/`),
-          api.get(`patients/${id}/observations/`),
-          api.get(`patients/${id}/prescriptions/`),
-          api.get(`patients/${id}/allergies/`),
-          api.get(`patients/${id}/insights/`).catch(e => ({ data: { insights: [] } })),
-          api.get(`patients/${id}/timeline/`).catch(e => ({ data: [] })),
+          api.get(`patients/${id}/encounters/`).catch(() => ({ data: [] })),
+          api.get(`patients/${id}/conditions/`).catch(() => ({ data: [] })),
+          api.get(`patients/${id}/observations/`).catch(() => ({ data: [] })),
+          api.get(`patients/${id}/prescriptions/`).catch(() => ({ data: [] })),
+          api.get(`patients/${id}/allergies/`).catch(() => ({ data: [] })),
+          api.get(`patients/${id}/insights/`).catch(() => ({ data: { insights: [] } })),
+          api.get(`patients/${id}/timeline/`).catch(() => ({ data: [] })),
         ]);
 
         setRecords({
-          encounters: encRes.data,
-          conditions: condRes.data,
-          observations: obsRes.data,
-          prescriptions: rxRes.data,
-          allergies: allRes.data,
-          timeline: timelineRes.data
+          encounters: Array.isArray(encRes.data) ? encRes.data : [],
+          conditions: Array.isArray(condRes.data) ? condRes.data : [],
+          observations: Array.isArray(obsRes.data) ? obsRes.data : [],
+          prescriptions: Array.isArray(rxRes.data) ? rxRes.data : [],
+          allergies: Array.isArray(allRes.data) ? allRes.data : [],
+          timeline: Array.isArray(timelineRes.data) ? timelineRes.data : []
         });
-        setInsights(insightsRes.data.insights || []);
+        setInsights(insightsRes.data?.insights || []);
       } catch (err) {
-        setError("An error occurred loading patient data.");
+        console.error(err);
+        setError("An error occurred loading patient profile.");
       } finally {
         setLoading(false);
       }
     };
     fetchPatientData();
   }, [id]);
+
+  const [lastGrantId, setLastGrantId] = useState(null);
 
   if (loading) return <div className="p-10 text-center">Loading patient data...</div>;
 
@@ -78,7 +96,7 @@ export default function PatientDetails() {
       const userStr = localStorage.getItem('user');
       const doctorId = userStr ? JSON.parse(userStr).doctor_id : null;
       
-      await api.post('consents/request/', {
+      const res = await api.post('consents/request/', {
         patient_id: id,
         doctor_id: doctorId,
         scope: activeScopes,
@@ -87,6 +105,7 @@ export default function PatientDetails() {
         justification
       });
       setRequestModal(false);
+      setLastGrantId(res.data.id);
       if (isBreakGlass) {
         alert('Emergency access granted! Event logged.');
         window.location.reload();
@@ -95,18 +114,6 @@ export default function PatientDetails() {
       }
     } catch (err) {
       alert('Failed to request access.');
-    }
-  };
-
-  const handleDemoPatientLogin = async () => {
-    try {
-      const res = await api.post(`demo-login-patient/${id}/`);
-      localStorage.setItem('accessToken', res.data.access);
-      localStorage.setItem('refreshToken', res.data.refresh);
-      localStorage.setItem('user', JSON.stringify(res.data.user));
-      navigate('/patient');
-    } catch (err) {
-      alert('Failed to demo login as patient.');
     }
   };
 
@@ -141,6 +148,66 @@ export default function PatientDetails() {
     navigator.clipboard.writeText(text);
     setCopiedSummary(true);
     setTimeout(() => setCopiedSummary(false), 2500);
+  };
+
+  const handleAddRecord = async (e) => {
+    e.preventDefault();
+    if (!newRecordTitle.trim() || addingRecord) return;
+    setAddingRecord(true);
+    try {
+      await api.post(`patients/${id}/rag/add-record/`, {
+        record_type: newRecordType,
+        title: newRecordTitle.trim(),
+        value: newRecordValue.trim(),
+        units: newRecordUnits.trim(),
+        notes: newRecordNotes.trim()
+      });
+      setAddRecordModal(false);
+      setNewRecordTitle('');
+      setNewRecordValue('');
+      setNewRecordUnits('');
+      setNewRecordNotes('');
+      window.location.reload();
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to add clinical record.');
+    } finally {
+      setAddingRecord(false);
+    }
+  };
+
+  const handleOpenFhir = async () => {
+    setFhirModal(true);
+    setFhirLoading(true);
+    try {
+      const accessToken = localStorage.getItem('accessToken');
+      const res = await fetch(`http://localhost:8000/fhir/Patient/${id}/`, {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      });
+      const data = await res.json();
+      setFhirBundle(data);
+    } catch (err) {
+      setFhirBundle({ error: 'Failed to load HL7 FHIR R4 Bundle' });
+    } finally {
+      setFhirLoading(false);
+    }
+  };
+
+  const handleDownloadFhir = () => {
+    if (!fhirBundle) return;
+    const blob = new Blob([JSON.stringify(fhirBundle, null, 2)], { type: 'application/fhir+json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `FHIR_R4_${patient.source_id || id}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyFhir = () => {
+    if (!fhirBundle) return;
+    navigator.clipboard.writeText(JSON.stringify(fhirBundle, null, 2));
+    setCopiedFhir(true);
+    setTimeout(() => setCopiedFhir(false), 2000);
   };
 
   const requestAccessModal = requestModal ? (
@@ -223,25 +290,25 @@ export default function PatientDetails() {
 
   const requestSuccessModal = requestSuccess ? (
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden animate-slide-up text-center p-8">
-        <CheckCircle className="h-16 w-16 text-green-500 mx-auto mb-4" />
-        <h3 className="text-2xl font-bold text-slate-800 mb-2">Request Sent</h3>
-        <p className="text-slate-500 mb-8">
-          The patient has been notified of your access request. They must approve it before you can view their records.
+      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-slide-up text-center p-8 border border-slate-100">
+        <div className="w-16 h-16 rounded-3xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-4 shadow-sm">
+          <CheckCircle className="h-8 w-8" />
+        </div>
+        <h3 className="text-2xl font-bold text-slate-800 mb-2">Access Request Sent</h3>
+        <p className="text-slate-500 mb-6 text-xs leading-relaxed">
+          The access request has been delivered to <strong>{patient.first_name} {patient.last_name}</strong>. 
+          The patient can now <strong>Accept</strong> or <strong>Deny</strong> this request in their Patient Portal.
         </p>
         
-        <div className="space-y-3">
-          <button onClick={handleDemoPatientLogin} className="w-full btn-primary py-3 flex justify-center items-center font-bold">
-            <User className="h-5 w-5 mr-2" />
-            Switch to Patient Portal (Demo)
-          </button>
-          <button onClick={() => { setRequestSuccess(false); window.location.reload(); }} className="w-full btn-secondary py-3">
-            Wait for Approval
+        <div className="space-y-2.5">
+          <button onClick={() => { setRequestSuccess(false); window.location.reload(); }} className="w-full btn-primary py-3 text-xs font-semibold">
+            Done
           </button>
         </div>
       </div>
     </div>
   ) : null;
+
 
   if (error) {
     return (
@@ -277,24 +344,53 @@ export default function PatientDetails() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-4">
-          <Link to="/doctor/patients" className="p-2 bg-white rounded-lg shadow-sm text-slate-500 hover:text-primary-600 transition-colors">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start space-x-4">
+          <Link to="/doctor/patients" className="p-2 bg-white rounded-lg shadow-sm text-slate-500 hover:text-primary-600 transition-colors mt-1">
             <ChevronLeft className="h-5 w-5" />
           </Link>
           <div>
-            <h1 className="text-2xl font-bold text-slate-800">{patient.first_name} {patient.last_name}</h1>
-            <p className="text-slate-500">
-              ID: {patient.source_id} • DOB: {patient.dob} • Gender: {patient.gender}
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl font-bold text-slate-800">{patient.first_name} {patient.last_name}</h1>
+              <span className="px-3 py-1 rounded-full text-xs font-black uppercase bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-xs flex items-center gap-1.5">
+                <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
+                Access Approved
+              </span>
+              {patient.disease_category && (
+                <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  {patient.disease_category}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-1.5">
+              <span><strong>ID:</strong> {patient.source_id}</span>
+              {patient.health_id && <span><strong>Health ID:</strong> {patient.health_id}</span>}
+              <span><strong>Age:</strong> {patient.age ? `${patient.age} yrs` : 'N/A'} (DOB: {patient.dob})</span>
+              <span><strong>Gender:</strong> {patient.gender || 'N/A'}</span>
+              <span><strong>Blood Group:</strong> <span className="text-rose-600 font-bold">{patient.blood_group || 'O+'}</span></span>
+              {patient.address && <span><strong>Address:</strong> {patient.address}</span>}
+              {patient.primary_hospital?.name && <span><strong>Hospital:</strong> {patient.primary_hospital.name}</span>}
+            </div>
           </div>
         </div>
-        <div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={() => setAddRecordModal(true)}
+            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center shadow-sm transition-colors"
+          >
+            <PlusCircle className="h-4 w-4 mr-1.5" /> Add Clinical Entry
+          </button>
+          <button
+            onClick={handleOpenFhir}
+            className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-bold text-xs flex items-center shadow-xs transition-colors"
+          >
+            <Code className="h-4 w-4 mr-1.5 text-indigo-600" /> HL7 FHIR R4 Bundle
+          </button>
           <button 
             onClick={() => { setIsBreakGlass(false); setRequestModal(true); }}
-            className="btn-primary flex items-center shadow-md shadow-primary-500/20 py-2 px-4 text-sm"
+            className="btn-primary flex items-center shadow-md shadow-primary-500/20 py-2 px-3.5 text-xs font-bold"
           >
-            <ShieldAlert className="h-4 w-4 mr-2" /> Request More Access
+            <ShieldAlert className="h-4 w-4 mr-1.5" /> Request More Access
           </button>
         </div>
       </div>
@@ -611,6 +707,7 @@ export default function PatientDetails() {
                 {/* Quick Symptoms Chips */}
                 <div className="flex flex-wrap gap-1.5 mb-3">
                   {[
+                    "Type 2 Diabetes Risk: Fasting Glucose 144 mg/dL, HbA1c 7.4%, Polyuria, Polydipsia, BMI 31.2",
                     "Acute retrosternal chest pain radiating to left arm with cold diaphoresis and dyspnea",
                     "High fever, productive yellow-green cough, and right-sided pleuritic chest pain",
                     "Exertional dyspnea, orthopnea, bilateral ankle swelling, and fatigue",
@@ -723,6 +820,45 @@ export default function PatientDetails() {
                     )}
                   </button>
                 </div>
+
+                {/* Executive AI Clinical Decision Support Summary */}
+                {diagResult.ai_clinical_summary && (
+                  <div className="p-5 bg-gradient-to-br from-indigo-950 via-slate-900 to-slate-950 text-white rounded-2xl shadow-lg border border-indigo-500/30 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-indigo-800/60 pb-3">
+                      <div className="flex items-center space-x-2.5">
+                        <div className="p-2 bg-indigo-500/20 text-indigo-300 rounded-lg border border-indigo-400/30">
+                          <Sparkles className="w-5 h-5 text-indigo-400 animate-pulse" />
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-bold tracking-wide uppercase text-indigo-200">
+                            AI Clinical Assessment & Executive Summary
+                          </h4>
+                          <span className="text-xs text-indigo-300 font-medium">
+                            Synthesized from presenting symptoms, EHR history & observations
+                          </span>
+                        </div>
+                      </div>
+                      <span className="px-3 py-1 bg-indigo-500/30 border border-indigo-400/50 text-indigo-200 rounded-full text-xs font-bold self-start sm:self-auto">
+                        {diagResult.ai_clinical_summary.headline}
+                      </span>
+                    </div>
+
+                    <p className="text-sm text-slate-200 leading-relaxed font-normal">
+                      {diagResult.ai_clinical_summary.impression}
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-indigo-900/60 text-xs">
+                      <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
+                        <span className="text-indigo-300 font-semibold block mb-0.5">Primary Clinical Action:</span>
+                        <span className="text-white font-bold">{diagResult.ai_clinical_summary.primary_action}</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
+                        <span className="text-indigo-300 font-semibold block mb-0.5">EHR Evidence Synthesis:</span>
+                        <span className="text-slate-300">{diagResult.ai_clinical_summary.evidence_synthesis}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Red Flags / Emergency Alert Banner */}
                 {diagResult.red_flags && diagResult.red_flags.length > 0 && (
@@ -879,6 +1015,158 @@ export default function PatientDetails() {
 
       </div>
       {requestAccessModal}
+      {requestSuccessModal}
+
+      {/* Add Clinical Entry Modal */}
+      {addRecordModal && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden animate-slide-up border border-slate-100">
+            <div className="p-6 bg-gradient-to-r from-emerald-600 to-teal-600 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold">Add Clinical Chart Entry</h3>
+                <p className="text-emerald-100 text-xs mt-0.5">
+                  Record a new observation, diagnosis, or encounter note for {patient.first_name} {patient.last_name}.
+                </p>
+              </div>
+              <button onClick={() => setAddRecordModal(false)} className="text-white/80 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddRecord} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-2">Entry Type</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'observation', label: 'Lab / Vital' },
+                    { id: 'condition', label: 'Diagnosis' },
+                    { id: 'note', label: 'Encounter Note' },
+                  ].map((t) => (
+                    <button
+                      type="button"
+                      key={t.id}
+                      onClick={() => setNewRecordType(t.id)}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
+                        newRecordType === t.id
+                          ? 'bg-emerald-50 border-emerald-500 text-emerald-800'
+                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-1.5">
+                  {newRecordType === 'observation' ? 'Test / Vital Name' : newRecordType === 'condition' ? 'Condition / Diagnosis Description' : 'Encounter Title'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newRecordTitle}
+                  onChange={(e) => setNewRecordTitle(e.target.value)}
+                  placeholder={newRecordType === 'observation' ? 'e.g. Serum Creatinine, Blood Pressure' : newRecordType === 'condition' ? 'e.g. Stage 2 Essential Hypertension' : 'e.g. Follow-up Cardiology Consultation'}
+                  className="w-full p-3 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              {newRecordType === 'observation' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-600 mb-1.5">Value</label>
+                    <input
+                      type="text"
+                      value={newRecordValue}
+                      onChange={(e) => setNewRecordValue(e.target.value)}
+                      placeholder="e.g. 122/78 or 1.1"
+                      className="w-full p-3 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-600 mb-1.5">Units</label>
+                    <input
+                      type="text"
+                      value={newRecordUnits}
+                      onChange={(e) => setNewRecordUnits(e.target.value)}
+                      placeholder="e.g. mmHg, mg/dL, %"
+                      className="w-full p-3 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-1.5">Clinical Notes / Reason</label>
+                <textarea
+                  rows={3}
+                  value={newRecordNotes}
+                  onChange={(e) => setNewRecordNotes(e.target.value)}
+                  placeholder="Additional clinical findings, rationale, or follow-up instructions..."
+                  className="w-full p-3 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="flex gap-3 pt-3 border-t border-slate-100">
+                <button type="button" onClick={() => setAddRecordModal(false)} className="btn-secondary flex-1 py-2.5 text-xs font-bold">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={addingRecord}
+                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition-colors"
+                >
+                  {addingRecord ? 'Saving & Hashing...' : 'Save to Patient EHR'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* HL7 FHIR R4 Bundle Export Modal */}
+      {fhirModal && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden animate-slide-up border border-slate-100 flex flex-col max-h-[85vh]">
+            <div className="p-5 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Code className="w-5 h-5 text-indigo-400" />
+                <div>
+                  <h3 className="text-base font-bold">HL7 FHIR R4 Interoperability Bundle</h3>
+                  <p className="text-xs text-slate-400">Standardized cross-hospital health record payload for {patient.first_name} {patient.last_name}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleCopyFhir}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold flex items-center gap-1.5 border border-slate-700"
+                >
+                  {copiedFhir ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedFhir ? 'Copied!' : 'Copy JSON'}
+                </button>
+                <button
+                  onClick={handleDownloadFhir}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download .json
+                </button>
+                <button onClick={() => setFhirModal(false)} className="p-1.5 text-slate-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 bg-slate-950 text-emerald-300 font-mono text-xs overflow-y-auto flex-1">
+              {fhirLoading ? (
+                <div className="p-8 text-center text-slate-400">Generating HL7 FHIR R4 Bundle...</div>
+              ) : (
+                <pre className="whitespace-pre-wrap break-words">{JSON.stringify(fhirBundle, null, 2)}</pre>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

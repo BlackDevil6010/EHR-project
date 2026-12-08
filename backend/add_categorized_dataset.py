@@ -367,6 +367,169 @@ ADDITIONAL_PATIENTS = [
         "allergies": [
             {"allergen": "Penicillin V Potassium", "reaction": "Anaphylaxis and angioedema", "severity": "Critical"}
         ]
+    },
+    {
+        "first_name": "Elena",
+        "last_name": "Rostova",
+        "gender": "F",
+        "dob": datetime.date(1978, 2, 14),
+        "blood_group": "AB+",
+        "address": "410Beacon Hill Ave, Boston, MA",
+        "category": "Cardiovascular & Heart Diseases",
+        "encounters": [
+            {
+                "type": "Cardiology Electrophysiology Follow-Up",
+                "start": datetime.datetime(2026, 3, 18, 9, 0, tzinfo=datetime.timezone.utc),
+                "end": datetime.datetime(2026, 3, 18, 10, 15, tzinfo=datetime.timezone.utc),
+                "reason": "Rate control and anticoagulation review for paroxysmal atrial fibrillation."
+            }
+        ],
+        "conditions": [
+            {"code": "I48.0", "description": "Paroxysmal Atrial Fibrillation", "onset": datetime.date(2025, 11, 4)},
+            {"code": "I10", "description": "Essential Primary Hypertension", "onset": datetime.date(2022, 6, 15)}
+        ],
+        "prescriptions": [
+            {"name": "Apixaban 5 MG Oral Tablet (Eliquis)", "dosage": "5mg twice daily", "status": "active"},
+            {"name": "Metoprolol Succinate ER 50 MG Tablet", "dosage": "50mg once daily", "status": "active"}
+        ],
+        "observations": [
+            {"name": "Resting Heart Rate", "value": "74.0", "units": "bpm", "range": "60-100"},
+            {"name": "Blood Pressure", "value": "126/78", "units": "mmHg", "range": "< 120/80"},
+            {"name": "NT-proBNP", "value": "310.0", "units": "pg/mL", "range": "< 125.0"}
+        ],
+        "allergies": [
+            {"allergen": "Contrast Dye (Iodinated)", "reaction": "Generalized urticaria", "severity": "Moderate"}
+        ]
+    },
+    {
+        "first_name": "Marcus",
+        "last_name": "Vance",
+        "gender": "M",
+        "dob": datetime.date(1962, 9, 5),
+        "blood_group": "O-",
+        "address": "92 Harbor View Dr, Seattle, WA",
+        "category": "Respiratory Diseases",
+        "encounters": [
+            {
+                "type": "Pulmonary Medicine Outpatient Consultation",
+                "start": datetime.datetime(2026, 3, 14, 13, 30, tzinfo=datetime.timezone.utc),
+                "end": datetime.datetime(2026, 3, 14, 14, 45, tzinfo=datetime.timezone.utc),
+                "reason": "Spirometry and inhaler step-up evaluation for GOLD Stage II COPD."
+            }
+        ],
+        "conditions": [
+            {"code": "J44.9", "description": "Chronic Obstructive Pulmonary Disease (COPD, GOLD Grade 2)", "onset": datetime.date(2023, 10, 19)},
+            {"code": "G47.33", "description": "Obstructive Sleep Apnea (Adult)", "onset": datetime.date(2024, 3, 11)}
+        ],
+        "prescriptions": [
+            {"name": "Tiotropium / Olodaterol Inhalation Spray (Stiolto Respimat)", "dosage": "2 inhalations once daily", "status": "active"},
+            {"name": "Albuterol Sulfate HFA 90 MCG Inhaler", "dosage": "2 puffs every 4-6 hours PRN shortness of breath", "status": "active"}
+        ],
+        "observations": [
+            {"name": "FEV1 (% Predicted)", "value": "64.0", "units": "%", "range": "> 80.0"},
+            {"name": "Oxygen Saturation (SpO2)", "value": "94.0", "units": "%", "range": "95-100"},
+            {"name": "Hemoglobin", "value": "15.4", "units": "g/dL", "range": "13.5-17.5"}
+        ],
+        "allergies": [
+            {"allergen": "Aspirin", "reaction": "Bronchospasm", "severity": "High"}
+        ]
+    },
+    {
+        "first_name": "Priya",
+        "last_name": "Sundaram",
+        "gender": "F",
+        "dob": datetime.date(1984, 12, 3),
+        "blood_group": "A+",
+        "address": "1504 Oakridge Pkwy, Austin, TX",
+        "category": "Cancers (Oncology)",
+        "encounters": [
+            {
+                "type": "Breast Oncology Follow-up Clinic",
+                "start": datetime.datetime(2026, 3, 20, 10, 30, tzinfo=datetime.timezone.utc),
+                "end": datetime.datetime(2026, 3, 20, 11, 45, tzinfo=datetime.timezone.utc),
+                "reason": "Endocrine therapy monitoring for hormone-receptor-positive breast carcinoma."
+            }
+        ],
+        "conditions": [
+            {"code": "C50.912", "description": "Invasive Ductal Carcinoma of Left Breast (ER+/PR+/HER2-, Stage IIA)", "onset": datetime.date(2025, 1, 14)}
+        ],
+        "prescriptions": [
+            {"name": "Tamoxifen Citrate 20 MG Oral Tablet", "dosage": "20mg once daily", "status": "active"},
+            {"name": "Cholecalciferol (Vitamin D3) 2000 IU Softgel", "dosage": "2000 IU once daily with meal", "status": "active"}
+        ],
+        "observations": [
+            {"name": "Cancer Antigen 15-3 (CA 15-3)", "value": "19.4", "units": "U/mL", "range": "< 30.0"},
+            {"name": "White Blood Cell Count (WBC)", "value": "5.8", "units": "10*3/uL", "range": "4.5-11.0"},
+            {"name": "25-Hydroxy Vitamin D", "value": "38.0", "units": "ng/mL", "range": "30.0-100.0"}
+        ],
+        "allergies": [
+            {"allergen": "Codeine", "reaction": "Severe nausea and vomiting", "severity": "Moderate"}
+        ]
+    },
+    {
+        "first_name": "Carlos",
+        "last_name": "Mendoza",
+        "gender": "M",
+        "dob": datetime.date(1971, 6, 22),
+        "blood_group": "O+",
+        "address": "608 Sunset Blvd, Phoenix, AZ",
+        "category": "Kidney Diseases",
+        "encounters": [
+            {
+                "type": "Renal & Hypertension Specialist Clinic",
+                "start": datetime.datetime(2026, 3, 22, 11, 15, tzinfo=datetime.timezone.utc),
+                "end": datetime.datetime(2026, 3, 22, 12, 15, tzinfo=datetime.timezone.utc),
+                "reason": "Diabetic nephropathy Stage 3b CKD and proteinuria optimization."
+            }
+        ],
+        "conditions": [
+            {"code": "N18.32", "description": "Chronic Kidney Disease, Stage 3b (Moderate to Severe)", "onset": datetime.date(2024, 7, 9)},
+            {"code": "E11.22", "description": "Type 2 Diabetes Mellitus with Diabetic Chronic Kidney Disease", "onset": datetime.date(2021, 5, 19)}
+        ],
+        "prescriptions": [
+            {"name": "Empagliflozin 10 MG Oral Tablet (Jardiance)", "dosage": "10mg once daily in morning", "status": "active"},
+            {"name": "Losartan Potassium 100 MG Oral Tablet", "dosage": "100mg once daily", "status": "active"},
+            {"name": "Finerenone 10 MG Oral Tablet (Kerendia)", "dosage": "10mg once daily", "status": "active"}
+        ],
+        "observations": [
+            {"name": "Estimated GFR (eGFR)", "value": "41.0", "units": "mL/min/1.73m2", "range": "> 60"},
+            {"name": "Urine Albumin-to-Creatinine Ratio (uACR)", "value": "240.0", "units": "mg/g", "range": "< 30.0"},
+            {"name": "Hemoglobin A1c (HbA1c)", "value": "6.9", "units": "%", "range": "4.0-5.6"},
+            {"name": "Serum Potassium", "value": "4.6", "units": "mEq/L", "range": "3.5-5.1"}
+        ],
+        "allergies": []
+    },
+    {
+        "first_name": "Hannah",
+        "last_name": "Lindqvist",
+        "gender": "F",
+        "dob": datetime.date(1998, 5, 10),
+        "blood_group": "B-",
+        "address": "225 Lakeview Terrace, Minneapolis, MN",
+        "category": "Infectious & Communicable Diseases",
+        "encounters": [
+            {
+                "type": "Infectious Disease Outpatient Clinic",
+                "start": datetime.datetime(2026, 3, 25, 15, 0, tzinfo=datetime.timezone.utc),
+                "end": datetime.datetime(2026, 3, 25, 16, 0, tzinfo=datetime.timezone.utc),
+                "reason": "Post-treatment Lyme borreliosis syndrome and serologic follow-up."
+            }
+        ],
+        "conditions": [
+            {"code": "A69.20", "description": "Lyme Disease (Borrelia burgdorferi Infectious Arthritis)", "onset": datetime.date(2026, 1, 18)}
+        ],
+        "prescriptions": [
+            {"name": "Doxycycline Hyclate 100 MG Oral Capsule", "dosage": "100mg twice daily for 21 days", "status": "active"},
+            {"name": "Naproxen 500 MG Oral Tablet", "dosage": "500mg twice daily with food PRN joint pain", "status": "active"}
+        ],
+        "observations": [
+            {"name": "Lyme IgG/IgM Western Blot", "value": "Reactive (Positive)", "units": "{qualitative}", "range": "Non-Reactive"},
+            {"name": "C-Reactive Protein (CRP)", "value": "14.2", "units": "mg/L", "range": "< 5.0"},
+            {"name": "Erythrocyte Sedimentation Rate (ESR)", "value": "28.0", "units": "mm/hr", "range": "0-20"}
+        ],
+        "allergies": [
+            {"allergen": "Amoxicillin", "reaction": "Maculopapular rash", "severity": "Moderate"}
+        ]
     }
 ]
 
@@ -389,11 +552,11 @@ for pdata in ADDITIONAL_PATIENTS:
     )
     PatientHealthID.objects.create(patient=patient)
 
-    # Auto grant access to all doctors
-    for doc in Doctor.objects.all():
+    demo_doc = Doctor.objects.filter(source_id="DOC-SMITH-001").first()
+    if demo_doc:
         AccessGrant.objects.create(
             patient=patient,
-            doctor=doc,
+            doctor=demo_doc,
             hospital=hospital,
             scope=["full"],
             purpose=f"Active Clinical Care & Diagnostic Management ({pdata['category']})",

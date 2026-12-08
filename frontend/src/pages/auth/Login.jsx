@@ -331,13 +331,29 @@ export default function Login() {
                       </div>
 
                       {/* Quick Pre-fill Pill for testing */}
-                      <div className="flex items-center justify-between text-xs pt-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs pt-1">
                         <button
                           type="button"
                           onClick={() => { setPatUsername('janesmith'); setPatPassword('password123'); }}
                           className="text-indigo-700 hover:text-indigo-800 font-medium hover:underline flex items-center gap-1"
                         >
-                          ⚡ Auto-fill Jane Smith Demo Credentials
+                          ⚡ Jane Smith
+                        </button>
+                        <span className="text-slate-300">•</span>
+                        <button
+                          type="button"
+                          onClick={() => { setPatUsername('arthur_pendleton'); setPatPassword('password123'); }}
+                          className="text-indigo-700 hover:text-indigo-800 font-medium hover:underline flex items-center gap-1"
+                        >
+                          ⚡ Arthur Pendleton
+                        </button>
+                        <span className="text-slate-300">•</span>
+                        <button
+                          type="button"
+                          onClick={() => { setPatUsername('david_miller'); setPatPassword('password123'); }}
+                          className="text-indigo-700 hover:text-indigo-800 font-medium hover:underline flex items-center gap-1"
+                        >
+                          ⚡ David Miller
                         </button>
                       </div>
 
@@ -440,7 +456,8 @@ export default function Login() {
               </div>
               <div className="font-mono text-[11px] space-y-0.5 text-white/80">
                 <div>Doctor: <span className="text-white font-bold">drsmith</span> / password123</div>
-                <div>Patient: <span className="text-white font-bold">janesmith</span> / password123</div>
+                <div>Patient (Jane): <span className="text-white font-bold">janesmith</span> / password123</div>
+                <div>Patient (Arthur): <span className="text-white font-bold">arthur_pendleton</span> / password123</div>
               </div>
             </div>
 

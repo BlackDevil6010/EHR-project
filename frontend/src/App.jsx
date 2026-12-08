@@ -8,7 +8,6 @@ import DoctorDashboard from './pages/doctor/DoctorDashboard';
 import DoctorPatients from './pages/doctor/DoctorPatients';
 import PatientDetails from './pages/doctor/PatientDetails';
 import Consents from './pages/doctor/Consents';
-import AIInsights from './pages/doctor/AIInsights';
 import DoctorProfile from './pages/doctor/DoctorProfile';
 import PatientPortal from './pages/patient/PatientPortal';
 import PatientProfile from './pages/patient/PatientProfile';
@@ -31,7 +30,6 @@ function App() {
           <Route path="patients" element={<DoctorPatients />} />
           <Route path="patients/:id" element={<PatientDetails />} />
           <Route path="consents" element={<Consents />} />
-          <Route path="insights" element={<AIInsights />} />
           <Route path="profile" element={<DoctorProfile />} />
         </Route>
 

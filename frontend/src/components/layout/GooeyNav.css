@@ -1,0 +1,226 @@
+:root {
+  --nav-ease: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.gooey-nav-container {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Outer Dark Frosted Glass Pill Container matching Reference Image */
+.gooey-nav-container.gooey-frame {
+  padding: 8px 14px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    rgba(68, 52, 68, 0.92) 0%,
+    rgba(38, 33, 42, 0.95) 45%,
+    rgba(18, 18, 22, 0.98) 100%
+  );
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 14px 34px -6px rgba(0, 0, 0, 0.45),
+    0 4px 12px -2px rgba(0, 0, 0, 0.3),
+    inset 0 1px 1px rgba(255, 255, 255, 0.18),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.gooey-nav-container nav {
+  display: flex;
+  position: relative;
+  z-index: 3;
+}
+
+.gooey-nav-container nav ul {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  position: relative;
+  z-index: 3;
+}
+
+.gooey-nav-container nav ul li {
+  border-radius: 9999px;
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.35s var(--nav-ease);
+}
+
+.gooey-nav-container nav ul li a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  font-weight: 600;
+  text-decoration: none;
+  outline: none;
+  white-space: nowrap;
+  position: relative;
+  z-index: 4;
+  color: #ffffff;
+  border-radius: 9999px;
+  transition: all 0.35s var(--nav-ease);
+}
+
+/* Inactive Item: Crisp White Icon Only, Generous Spacing */
+.gooey-nav-container nav ul li:not(.active) a {
+  padding: 0.6rem 1.25rem;
+  color: #ffffff;
+  background: transparent;
+}
+
+.gooey-nav-container.gooey-hover nav ul li:not(.active):hover a {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+  transform: scale(1.06);
+}
+
+/* Active Item: Vibrant Electric Purple Pill (#7c00ff) with Icon + Label */
+.gooey-nav-container nav ul li.active a {
+  padding: 0.6rem 1.5rem;
+  color: #ffffff;
+  background: linear-gradient(135deg, #8814ff 0%, #7400ff 100%);
+  box-shadow:
+    0 4px 18px rgba(124, 0, 255, 0.5),
+    inset 0 1px 1px rgba(255, 255, 255, 0.28);
+}
+
+.gooey-nav-container nav ul li a .gooey-nav-icon {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.4px;
+  flex-shrink: 0;
+  color: #ffffff;
+  transition: transform 0.3s ease;
+}
+
+.gooey-nav-container nav ul li.active a .gooey-nav-icon {
+  transform: scale(1.04);
+  color: #ffffff;
+}
+
+/* Label Text: Hidden when inactive, smoothly revealed inside the purple pill when active */
+.gooey-nav-container nav ul li a .gooey-nav-label {
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+  overflow: hidden;
+  display: inline-block;
+  transition:
+    max-width 0.38s var(--nav-ease),
+    opacity 0.25s ease,
+    margin-left 0.3s ease;
+}
+
+.gooey-nav-container nav ul li:not(.active) a .gooey-nav-label {
+  max-width: 0;
+  opacity: 0;
+  margin-left: -0.65rem;
+  pointer-events: none;
+}
+
+.gooey-nav-container nav ul li.active a .gooey-nav-label {
+  max-width: 150px;
+  opacity: 1;
+  margin-left: 0;
+}
+
+/* Particle Burst Layer behind Active Pill */
+.gooey-nav-container .effect {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0px;
+  height: 0px;
+  opacity: 1;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  z-index: 2;
+  transition:
+    left 0.35s var(--nav-ease),
+    top 0.35s var(--nav-ease),
+    width 0.35s var(--nav-ease),
+    height 0.35s var(--nav-ease);
+}
+
+.gooey-nav-container .particle,
+.gooey-nav-container .point {
+  display: block;
+  opacity: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  transform-origin: center;
+}
+
+.gooey-nav-container .particle {
+  --time: 5s;
+  position: absolute;
+  top: calc(50% - 5px);
+  left: calc(50% - 5px);
+  animation: gooey-particle calc(var(--time)) ease 1 -350ms;
+}
+
+.gooey-nav-container .point {
+  background: var(--color, #8b1dff);
+  opacity: 1;
+  animation: gooey-point calc(var(--time)) ease 1 -350ms;
+}
+
+@keyframes gooey-particle {
+  0% {
+    transform: rotate(0deg) translate(calc(var(--start-x)), calc(var(--start-y)));
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
+  }
+  70% {
+    transform: rotate(calc(var(--rotate) * 0.5)) translate(calc(var(--end-x) * 1.15), calc(var(--end-y) * 1.15));
+    opacity: 1;
+    animation-timing-function: ease;
+  }
+  85% {
+    transform: rotate(calc(var(--rotate) * 0.66)) translate(calc(var(--end-x)), calc(var(--end-y)));
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(calc(var(--rotate) * 1.2)) translate(calc(var(--end-x) * 0.5), calc(var(--end-y) * 0.5));
+    opacity: 0;
+  }
+}
+
+@keyframes gooey-point {
+  0% {
+    transform: scale(0);
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
+  }
+  25% {
+    transform: scale(calc(var(--scale) * 0.25));
+  }
+  38% {
+    opacity: 1;
+  }
+  65% {
+    transform: scale(var(--scale));
+    opacity: 1;
+    animation-timing-function: ease;
+  }
+  85% {
+    transform: scale(var(--scale));
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0);
+    opacity: 0;
+  }
+}

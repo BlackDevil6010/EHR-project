@@ -23,6 +23,7 @@ class Doctor(models.Model):
     name = models.CharField(max_length=255)
     hospital = models.ForeignKey(Hospital, on_delete=models.SET_NULL, null=True)
     specialty = models.CharField(max_length=255, null=True, blank=True)
+    is_verified = models.BooleanField(default=True)
 
 class Notification(models.Model):
     recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')

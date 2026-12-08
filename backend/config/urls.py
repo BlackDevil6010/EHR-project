@@ -1,27 +1,28 @@
 """
-URL configuration for config project.
-
-The `urlpatterns` list routes URLs to views. For more information please see:
-    https://docs.djangoproject.com/en/5.2/topics/http/urls/
-Examples:
-Function views
-    1. Add an import:  from my_app import views
-    2. Add a URL to urlpatterns:  path('', views.home, name='home')
-Class-based views
-    1. Add an import:  from other_app.views import Home
-    2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
-Including another URLconf
-    1. Import the include() function: from django.urls import include, path
-    2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
+URL configuration for MediLink EHR backend project.
+Hardened with role permissions, centralized consent authorization, and ML prediction endpoints.
 """
 from django.contrib import admin
 from django.urls import path, include
 from patients.views import PatientViewSet, get_health_id_qr, resolve_health_id
-from records.views import EncounterViewSet, ConditionViewSet, AllergyViewSet, PrescriptionViewSet, ObservationViewSet, ProcedureViewSet, PatientInsightsView, PatientTimelineView, PatientChatView, DoctorDiagnosisView, OcrExtractionView, ReferralViewSet, FhirPatientView, PatientReportUploadAnalysisView
+from records.views import (
+    EncounterViewSet, ConditionViewSet, AllergyViewSet, PrescriptionViewSet,
+    ObservationViewSet, ProcedureViewSet, PatientInsightsView, PatientTimelineView,
+    PatientChatView, DoctorDiagnosisView, OcrExtractionView, ReferralViewSet,
+    FhirPatientView, PatientReportUploadAnalysisView, PatientAiReviewPredictView,
+    SecureRagQueryView, SecureRagAddRecordView
+)
+from records.prediction_views import (
+    CardiovascularPredictionView, RespiratoryPredictionView,
+    CancerPredictionView, DiabetesPredictionView, ModelMetadataView
+)
 from consent.views import ConsentViewSet
 from audit.views import AuditViewSet
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
-from users.views import current_user, logout_view, register_view, NotificationViewSet, demo_login_as_patient, SpecialistSearchView
+from users.views import (
+    current_user, logout_view, register_view, NotificationViewSet,
+    demo_login_as_patient, SpecialistSearchView
+)
 from rest_framework.routers import DefaultRouter
 
 router = DefaultRouter()
@@ -37,6 +38,7 @@ urlpatterns = [
     path('api/demo-login-patient/<uuid:patient_id>/', demo_login_as_patient, name='demo_login_patient'),
     path('api/me/', current_user, name='current_user'),
     
+    # Patient Records
     path('api/patients/', PatientViewSet.as_view({'get': 'list'})),
     path('api/patients/<uuid:pk>/', PatientViewSet.as_view({'get': 'retrieve'})),
     path('api/patients/health-id/qr/', get_health_id_qr),
@@ -52,15 +54,27 @@ urlpatterns = [
     path('api/patients/<uuid:patient_pk>/timeline/', PatientTimelineView.as_view()),
     path('api/patients/<uuid:patient_pk>/chat/', PatientChatView.as_view()),
     path('api/patients/<uuid:patient_pk>/doctor-diagnosis/', DoctorDiagnosisView.as_view()),
+    path('api/patients/<uuid:patient_pk>/ai-review-predict/', PatientAiReviewPredictView.as_view()),
+    path('api/patients/<uuid:patient_pk>/rag/query/', SecureRagQueryView.as_view()),
+    path('api/patients/<uuid:patient_pk>/rag/add-record/', SecureRagAddRecordView.as_view()),
     path('api/ocr/', OcrExtractionView.as_view()),
     path('api/analyze-report/', PatientReportUploadAnalysisView.as_view()),
 
+    # Genuine Scikit-Learn Model Prediction Endpoints
+    path('api/predict/cardiovascular/', CardiovascularPredictionView.as_view()),
+    path('api/predict/respiratory/', RespiratoryPredictionView.as_view()),
+    path('api/predict/cancer/', CancerPredictionView.as_view()),
+    path('api/predict/diabetes/', DiabetesPredictionView.as_view()),
+    path('api/models/metadata/', ModelMetadataView.as_view()),
+
+    # Centralized Consent
     path('api/consents/', ConsentViewSet.as_view({'get': 'list'})),
     path('api/consents/request/', ConsentViewSet.as_view({'post': 'request_access'})),
     path('api/consents/<uuid:pk>/approve/', ConsentViewSet.as_view({'post': 'approve'})),
     path('api/consents/<uuid:pk>/reject/', ConsentViewSet.as_view({'post': 'reject'})),
     path('api/consents/<uuid:pk>/revoke/', ConsentViewSet.as_view({'post': 'revoke'})),
     
+    # Audit & Referrals
     path('api/audit/', AuditViewSet.as_view({'get': 'list'})),
     path('api/specialists/', SpecialistSearchView.as_view()),
     path('api/referrals/', ReferralViewSet.as_view({'post': 'create'})),

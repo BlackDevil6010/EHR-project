@@ -209,21 +209,17 @@ export default function DoctorProfile() {
               Clinical Practice Summary
             </h3>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="p-4 rounded-2xl bg-primary-50/50 border border-primary-100/50 text-center">
-                <div className="text-2xl font-black text-primary-700">1,248</div>
-                <div className="text-xs font-medium text-slate-600 mt-1">Assigned Patients</div>
-              </div>
+            <div className="grid grid-cols-3 gap-3">
               <div className="p-4 rounded-2xl bg-indigo-50/50 border border-indigo-100/50 text-center">
-                <div className="text-2xl font-black text-indigo-700">99.4%</div>
+                <div className="text-xl font-black text-indigo-700">99.4%</div>
                 <div className="text-xs font-medium text-slate-600 mt-1">Audit Compliance</div>
               </div>
               <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-100/50 text-center">
-                <div className="text-2xl font-black text-emerald-700">100%</div>
+                <div className="text-xl font-black text-emerald-700">100%</div>
                 <div className="text-xs font-medium text-slate-600 mt-1">HIPAA Verified</div>
               </div>
               <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-100/50 text-center">
-                <div className="text-2xl font-black text-amber-700">24/7</div>
+                <div className="text-xl font-black text-amber-700">24/7</div>
                 <div className="text-xs font-medium text-slate-600 mt-1">Break-Glass Ready</div>
               </div>
             </div>

@@ -1,0 +1,173 @@
+{
+  "training_timestamp": "2026-10-14T04:58:12.947836+00:00",
+  "scikit_learn_version": "1.9.1",
+  "models": {
+    "cardiovascular": {
+      "model_name": "Cardiovascular Disease Risk Classifier",
+      "algorithm": "RandomForestClassifier with StandardScaler",
+      "dataset": "Heart Disease Reference Dataset (Cleveland / Framingham clinical features)",
+      "features": [
+        "age",
+        "sex",
+        "chest_pain_type",
+        "resting_bp",
+        "cholesterol",
+        "fasting_bs",
+        "rest_ecg",
+        "max_heart_rate",
+        "exercise_angina",
+        "oldpeak",
+        "st_slope"
+      ],
+      "n_samples": 1000,
+      "test_split": 0.2,
+      "random_state": 42,
+      "accuracy": 0.76,
+      "precision_macro": 0.738,
+      "precision_weighted": 0.7496,
+      "recall_macro": 0.5423,
+      "recall_weighted": 0.76,
+      "f1_macro": 0.516,
+      "f1_weighted": 0.6844,
+      "roc_auc": 0.7375,
+      "confusion_matrix": [
+        [
+          147,
+          2
+        ],
+        [
+          46,
+          5
+        ]
+      ],
+      "classes": [
+        "Low/Normal Risk (0)",
+        "Elevated CVD Risk (1)"
+      ]
+    },
+    "respiratory": {
+      "model_name": "Respiratory Condition / Exacerbation Risk Classifier",
+      "algorithm": "GradientBoostingClassifier with StandardScaler",
+      "dataset": "Pulmonary / Asthma & COPD Spirometric Risk Dataset",
+      "features": [
+        "age",
+        "gender",
+        "smoking_pack_years",
+        "bmi",
+        "wheezing",
+        "shortness_of_breath",
+        "chronic_cough",
+        "chest_tightness",
+        "peak_expiratory_flow_pct",
+        "fev1_fvc_ratio"
+      ],
+      "n_samples": 1000,
+      "test_split": 0.2,
+      "random_state": 42,
+      "accuracy": 0.75,
+      "precision_macro": 0.5807,
+      "precision_weighted": 0.7022,
+      "recall_macro": 0.546,
+      "recall_weighted": 0.75,
+      "f1_macro": 0.5464,
+      "f1_weighted": 0.7166,
+      "roc_auc": 0.654,
+      "confusion_matrix": [
+        [
+          142,
+          14
+        ],
+        [
+          36,
+          8
+        ]
+      ],
+      "classes": [
+        "Low Respiratory Risk (0)",
+        "Elevated Pulmonary Exacerbation Risk (1)"
+      ]
+    },
+    "cancer": {
+      "model_name": "Cancer Diagnosis & Cytological Malignancy Classifier",
+      "algorithm": "LogisticRegression (L2 regularized) with StandardScaler",
+      "dataset": "Wisconsin Diagnostic Breast Cancer (WDBC) Benchmark (UCI / sklearn)",
+      "features": [
+        "mean_radius",
+        "mean_texture",
+        "mean_perimeter",
+        "mean_area",
+        "mean_smoothness",
+        "mean_compactness",
+        "mean_concavity",
+        "mean_concave_points",
+        "mean_symmetry",
+        "worst_area"
+      ],
+      "n_samples": 569,
+      "test_split": 0.2,
+      "random_state": 42,
+      "accuracy": 0.9035,
+      "precision_macro": 0.8932,
+      "precision_weighted": 0.9061,
+      "recall_macro": 0.9038,
+      "recall_weighted": 0.9035,
+      "f1_macro": 0.8978,
+      "f1_weighted": 0.9041,
+      "roc_auc": 0.9841,
+      "confusion_matrix": [
+        [
+          38,
+          4
+        ],
+        [
+          7,
+          65
+        ]
+      ],
+      "classes": [
+        "Malignant Cytopathology (0)",
+        "Benign / Normal Cytopathology (1)"
+      ]
+    },
+    "diabetes": {
+      "model_name": "Type 2 Diabetes Risk Prediction Model",
+      "algorithm": "RandomForestClassifier with StandardScaler",
+      "dataset": "Clinical Glycemic & Metabolic Reference Cohort (Glucose / HbA1c / BMI / BP)",
+      "features": [
+        "age",
+        "bmi",
+        "fasting_glucose",
+        "hba1c",
+        "systolic_bp",
+        "diastolic_bp",
+        "family_history",
+        "physical_activity_hours"
+      ],
+      "n_samples": 1000,
+      "test_split": 0.2,
+      "random_state": 42,
+      "accuracy": 0.97,
+      "precision_macro": 0.485,
+      "precision_weighted": 0.9409,
+      "recall_macro": 0.5,
+      "recall_weighted": 0.97,
+      "f1_macro": 0.4924,
+      "f1_weighted": 0.9552,
+      "roc_auc": 0.9158,
+      "confusion_matrix": [
+        [
+          194,
+          0
+        ],
+        [
+          6,
+          0
+        ]
+      ],
+      "classes": [
+        "Low/Normal Glycemic Risk (0)",
+        "Elevated Diabetes Risk (1)"
+      ]
+    }
+  }
+}

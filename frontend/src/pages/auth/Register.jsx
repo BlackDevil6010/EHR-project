@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
+import { API_BASE_URL } from '../../api';
 import { 
   Activity, 
   Stethoscope, 
@@ -108,7 +109,7 @@ export default function Register() {
         payload.hospital_name = hospitalName;
       }
 
-      await axios.post('http://127.0.0.1:8000/api/register/', payload);
+      await axios.post(`${API_BASE_URL}register/`, payload);
       setSuccess(true);
       setTimeout(() => {
         navigate('/login');

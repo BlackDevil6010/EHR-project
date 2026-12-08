@@ -1,7 +1,11 @@
 import axios from 'axios';
 
+const rawApiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/';
+export const API_BASE_URL = rawApiUrl.endsWith('/') ? rawApiUrl : `${rawApiUrl}/`;
+export const BACKEND_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, '');
+
 const api = axios.create({
-  baseURL: 'http://localhost:8000/api/',
+  baseURL: API_BASE_URL,
 });
 
 api.interceptors.request.use((config) => {
@@ -26,7 +30,7 @@ api.interceptors.response.use(
           try {
             const refreshToken = localStorage.getItem('refreshToken');
             if (refreshToken) {
-              const res = await axios.post('http://localhost:8000/api/token/refresh/', {
+              const res = await axios.post(`${API_BASE_URL}token/refresh/`, {
                 refresh: refreshToken,
               });
               if (res.data?.access) {

@@ -5,6 +5,7 @@ from django.shortcuts import get_object_or_404
 from django.conf import settings
 from django.utils import timezone
 import logging
+import os
 import requests
 import datetime
 import re
@@ -22,6 +23,7 @@ from consent.services import validate_doctor_consent
 from audit.models import AuditLog
 
 logger = logging.getLogger(__name__)
+AI_ENGINE_BASE_URL = os.environ.get('AI_ENGINE_URL', 'http://127.0.0.1:8002').rstrip('/')
 
 def get_internal_service_headers():
     """Returns headers required for secure Django -> AI Engine internal service communication."""
@@ -182,7 +184,7 @@ class PatientInsightsView(APIView):
         
         try:
             resp = requests.post(
-                "http://127.0.0.1:8002/analyze/",
+                f"{AI_ENGINE_BASE_URL}/analyze/",
                 json=payload,
                 headers=get_internal_service_headers(),
                 timeout=5
@@ -318,7 +320,7 @@ class PatientTimelineView(APIView):
         
         try:
             resp = requests.post(
-                "http://127.0.0.1:8002/timeline/",
+                f"{AI_ENGINE_BASE_URL}/timeline/",
                 json={"events": timeline},
                 headers=get_internal_service_headers(),
                 timeout=5
@@ -373,7 +375,7 @@ class PatientChatView(APIView):
         
         try:
             resp = requests.post(
-                "http://127.0.0.1:8002/chat/",
+                f"{AI_ENGINE_BASE_URL}/chat/",
                 json=payload,
                 headers=get_internal_service_headers(),
                 timeout=10
@@ -453,7 +455,7 @@ class DoctorDiagnosisView(APIView):
         
         try:
             resp = requests.post(
-                "http://127.0.0.1:8002/doctor-diagnose/",
+                f"{AI_ENGINE_BASE_URL}/doctor-diagnose/",
                 json=payload,
                 headers=get_internal_service_headers(),
                 timeout=12
@@ -579,7 +581,7 @@ class OcrExtractionView(APIView):
         try:
             files = {'file': (file_obj.name, file_obj.read(), file_obj.content_type)}
             resp = requests.post(
-                "http://127.0.0.1:8002/ocr/",
+                f"{AI_ENGINE_BASE_URL}/ocr/",
                 files=files,
                 headers=get_internal_service_headers(),
                 timeout=15
@@ -648,7 +650,7 @@ class PatientReportUploadAnalysisView(APIView):
                     file_obj.seek(0)
                     files = {'file': (file_obj.name, file_obj.read(), file_obj.content_type)}
                     ocr_res = requests.post(
-                        "http://127.0.0.1:8002/ocr/",
+                        f"{AI_ENGINE_BASE_URL}/ocr/",
                         files=files,
                         headers=get_internal_service_headers(),
                         timeout=15
@@ -690,7 +692,7 @@ class PatientReportUploadAnalysisView(APIView):
 
         try:
             resp = requests.post(
-                "http://127.0.0.1:8002/analyze-report/",
+                f"{AI_ENGINE_BASE_URL}/analyze-report/",
                 json=payload,
                 headers=get_internal_service_headers(),
                 timeout=20
@@ -794,7 +796,7 @@ class PatientAiReviewPredictView(APIView):
 
         try:
             resp = requests.post(
-                "http://127.0.0.1:8002/patient-review-predict/",
+                f"{AI_ENGINE_BASE_URL}/patient-review-predict/",
                 json=payload,
                 headers=get_internal_service_headers(),
                 timeout=10
@@ -907,7 +909,7 @@ class SecureRagQueryView(APIView):
 
         try:
             resp = requests.post(
-                "http://127.0.0.1:8002/secure-rag/query/",
+                f"{AI_ENGINE_BASE_URL}/secure-rag/query/",
                 json=payload,
                 headers=get_internal_service_headers(),
                 timeout=10

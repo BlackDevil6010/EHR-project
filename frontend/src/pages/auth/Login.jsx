@@ -17,6 +17,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import axios from 'axios';
+import { API_BASE_URL } from '../../api';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -44,7 +45,7 @@ export default function Login() {
 
     try {
       // 1. Get JWT Token Pair
-      const tokenRes = await axios.post('http://localhost:8000/api/token/', {
+      const tokenRes = await axios.post(`${API_BASE_URL}token/`, {
         username: usernameToUse.trim(),
         password: passwordToUse
       });
@@ -54,7 +55,7 @@ export default function Login() {
       localStorage.setItem('refreshToken', refresh);
       
       // 2. Fetch User Profile
-      const userRes = await axios.get('http://localhost:8000/api/me/', {
+      const userRes = await axios.get(`${API_BASE_URL}me/`, {
         headers: { Authorization: `Bearer ${access}` }
       });
       

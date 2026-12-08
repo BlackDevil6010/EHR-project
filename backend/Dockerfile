@@ -8,4 +8,4 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 RUN pip install gunicorn psycopg2-binary
 COPY . /app/
 EXPOSE 8000
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "config.wsgi:application"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && gunicorn --bind 0.0.0.0:${PORT:-8000} config.wsgi:application"]

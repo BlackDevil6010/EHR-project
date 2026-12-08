@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ChevronLeft, Calendar, FileText, Activity, AlertTriangle, Pill, ShieldAlert, CheckCircle, User, Sparkles, Stethoscope, Send, AlertOctagon, CheckSquare, Copy, Check, Clock, Info, X, PlusCircle, Download, Code } from 'lucide-react';
-import api from '../../api';
+import api, { BACKEND_ORIGIN } from '../../api';
 
 export default function PatientDetails() {
   const { id } = useParams();
@@ -180,7 +180,7 @@ export default function PatientDetails() {
     setFhirLoading(true);
     try {
       const accessToken = localStorage.getItem('accessToken');
-      const res = await fetch(`http://localhost:8000/fhir/Patient/${id}/`, {
+      const res = await fetch(`${BACKEND_ORIGIN}/fhir/Patient/${id}/`, {
         headers: { Authorization: `Bearer ${accessToken}` }
       });
       const data = await res.json();

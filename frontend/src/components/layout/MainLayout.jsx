@@ -5,6 +5,7 @@ import {
   LogOut, Bell, User
 } from 'lucide-react';
 import GooeyNav from './GooeyNav';
+import { API_BASE_URL } from '../../api';
 
 export default function MainLayout({ role }) {
   const location = useLocation();
@@ -25,7 +26,7 @@ export default function MainLayout({ role }) {
       try {
         const accessToken = localStorage.getItem('accessToken');
         if (accessToken) {
-          const res = await fetch('http://localhost:8000/api/notifications/', {
+          const res = await fetch(`${API_BASE_URL}notifications/`, {
             headers: { 'Authorization': `Bearer ${accessToken}` }
           });
           if (res.ok) {
@@ -47,7 +48,7 @@ export default function MainLayout({ role }) {
   const markAllRead = async () => {
     try {
       const accessToken = localStorage.getItem('accessToken');
-      await fetch('http://localhost:8000/api/notifications/mark_all_read/', {
+      await fetch(`${API_BASE_URL}notifications/mark_all_read/`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${accessToken}` }
       });
@@ -58,7 +59,7 @@ export default function MainLayout({ role }) {
   const markRead = async (id) => {
     try {
       const accessToken = localStorage.getItem('accessToken');
-      await fetch(`http://localhost:8000/api/notifications/${id}/mark_read/`, {
+      await fetch(`${API_BASE_URL}notifications/${id}/mark_read/`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${accessToken}` }
       });
@@ -72,7 +73,7 @@ export default function MainLayout({ role }) {
       const fetchConsents = async () => {
         try {
           const accessToken = localStorage.getItem('accessToken');
-          const res = await fetch('http://localhost:8000/api/consents/', {
+          const res = await fetch(`${API_BASE_URL}consents/`, {
             headers: { 'Authorization': `Bearer ${accessToken}` }
           });
           if (res.ok) {
@@ -90,7 +91,7 @@ export default function MainLayout({ role }) {
   const handleAction = async (consentId, action, notificationId) => {
     try {
       const accessToken = localStorage.getItem('accessToken');
-      await fetch(`http://localhost:8000/api/consents/${consentId}/${action}/`, {
+      await fetch(`${API_BASE_URL}consents/${consentId}/${action}/`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${accessToken}` }
       });
@@ -109,7 +110,7 @@ export default function MainLayout({ role }) {
     const accessToken = localStorage.getItem('accessToken');
     if (refreshToken && accessToken) {
       try {
-        await fetch('http://localhost:8000/api/logout/', {
+        await fetch(`${API_BASE_URL}logout/`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

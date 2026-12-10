@@ -7,7 +7,7 @@ from django.urls import path, include
 from patients.views import PatientViewSet, get_health_id_qr, resolve_health_id
 from records.views import (
     EncounterViewSet, ConditionViewSet, AllergyViewSet, PrescriptionViewSet,
-    ObservationViewSet, ProcedureViewSet, PatientInsightsView, PatientTimelineView,
+    ObservationViewSet, ConfirmObservationView, ProcedureViewSet, PatientInsightsView, PatientTimelineView,
     PatientChatView, DoctorDiagnosisView, OcrExtractionView, ReferralViewSet,
     FhirPatientView, PatientReportUploadAnalysisView, PatientAiReviewPredictView,
     SecureRagQueryView, SecureRagAddRecordView
@@ -16,6 +16,7 @@ from records.prediction_views import (
     CardiovascularPredictionView, RespiratoryPredictionView,
     CancerPredictionView, DiabetesPredictionView, ModelMetadataView
 )
+from fhir.views import FhirPatientBundleExportView, FhirBundleImportView
 from consent.views import ConsentViewSet
 from audit.views import AuditViewSet
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
@@ -49,6 +50,7 @@ urlpatterns = [
     path('api/patients/<uuid:patient_pk>/allergies/', AllergyViewSet.as_view({'get': 'list'})),
     path('api/patients/<uuid:patient_pk>/prescriptions/', PrescriptionViewSet.as_view({'get': 'list'})),
     path('api/patients/<uuid:patient_pk>/observations/', ObservationViewSet.as_view({'get': 'list'})),
+    path('api/patients/<uuid:patient_pk>/observations/confirm/', ConfirmObservationView.as_view()),
     path('api/patients/<uuid:patient_pk>/procedures/', ProcedureViewSet.as_view({'get': 'list'})),
     path('api/patients/<uuid:patient_pk>/insights/', PatientInsightsView.as_view()),
     path('api/patients/<uuid:patient_pk>/timeline/', PatientTimelineView.as_view()),
@@ -70,6 +72,7 @@ urlpatterns = [
     # Centralized Consent
     path('api/consents/', ConsentViewSet.as_view({'get': 'list'})),
     path('api/consents/request/', ConsentViewSet.as_view({'post': 'request_access'})),
+    path('api/consents/emergency-access/', ConsentViewSet.as_view({'post': 'emergency_access'})),
     path('api/consents/<uuid:pk>/approve/', ConsentViewSet.as_view({'post': 'approve'})),
     path('api/consents/<uuid:pk>/reject/', ConsentViewSet.as_view({'post': 'reject'})),
     path('api/consents/<uuid:pk>/revoke/', ConsentViewSet.as_view({'post': 'revoke'})),
@@ -79,4 +82,8 @@ urlpatterns = [
     path('api/specialists/', SpecialistSearchView.as_view()),
     path('api/referrals/', ReferralViewSet.as_view({'post': 'create'})),
     path('fhir/Patient/<uuid:pk>/', FhirPatientView.as_view()),
+    path('fhir/Patient/<uuid:pk>/$everything/', FhirPatientBundleExportView.as_view()),
+    path('api/fhir/Patient/<uuid:pk>/$everything/', FhirPatientBundleExportView.as_view()),
+    path('fhir/Bundle/', FhirBundleImportView.as_view()),
+    path('api/fhir/Bundle/', FhirBundleImportView.as_view()),
 ]

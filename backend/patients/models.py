@@ -1,5 +1,6 @@
 from django.db import models
 from users.models import User, Hospital
+from config.encryption import EncryptedTextField, EncryptedCharField
 import uuid
 
 class Patient(models.Model):
@@ -12,7 +13,9 @@ class Patient(models.Model):
     gender = models.CharField(max_length=50, null=True, blank=True)
     dob = models.DateField(null=True, blank=True)
     blood_group = models.CharField(max_length=10, null=True, blank=True)
-    address = models.TextField(null=True, blank=True)
+    address = EncryptedTextField(null=True, blank=True)
+    emergency_contact = EncryptedCharField(max_length=255, null=True, blank=True)
+    emergency_phone = EncryptedCharField(max_length=64, null=True, blank=True)
     
     primary_hospital = models.ForeignKey(Hospital, on_delete=models.SET_NULL, null=True, blank=True)
 

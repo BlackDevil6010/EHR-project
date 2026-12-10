@@ -242,3 +242,88 @@ class ConsentViewSet(viewsets.ModelViewSet):
             )
 
         return Response(AccessGrantSerializer(grant).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'], url_path='emergency-access')
+    def emergency_access(self, request):
+        """
+        30-minute time-bound Emergency QR Access for verified doctors.
+        Requires health_id (or patient_id) and justification; returns only life-saving summary.
+        """
+        if request.user.role != 'doctor' or not hasattr(request.user, 'doctor'):
+            raise PermissionDenied("Only verified doctors can initiate Emergency QR Access.")
+
+        doctor = request.user.doctor
+        health_id = (request.data.get('health_id') or '').strip()
+        patient_id = request.data.get('patient_id')
+        justification = (request.data.get('justification') or '').strip()
+
+        if not justification:
+            raise ValidationError({"justification": "Emergency reason / justification is required."})
+
+        patient = None
+        if health_id:
+            patient = Patient.objects.filter(health_id__health_id_str__iexact=health_id).first()
+        if not patient and patient_id:
+            patient = Patient.objects.filter(id=patient_id).first()
+        if not patient:
+            return Response({"error": "Patient not found for the provided Health ID."}, status=status.HTTP_404_NOT_FOUND)
+
+        now = timezone.now()
+        expiry = now + timedelta(minutes=30)
+        grant = AccessGrant.objects.create(
+            patient=patient,
+            doctor=doctor,
+            hospital=doctor.hospital,
+            status='approved',
+            is_break_glass=True,
+            scope=['emergency_summary'],
+            purpose=f"EMERGENCY QR: {justification}",
+            justification=justification,
+            approval_date=now,
+            expiry_date=expiry,
+        )
+
+        AuditLog.objects.create(
+            action='EMERGENCY_QR_ACCESS',
+            resource='Emergency Summary',
+            patient=patient,
+            doctor=doctor,
+            hospital=doctor.hospital,
+            purpose=justification,
+            metadata={'grant_id': str(grant.id), 'expires_at': expiry.isoformat()}
+        )
+
+        if patient.user:
+            Notification.objects.create(
+                recipient=patient.user,
+                type='EMERGENCY_ACCESS',
+                message=f"EMERGENCY QR ACCESS: Dr. {doctor.name} accessed your life-saving summary for 30 minutes. Reason: {justification}"
+            )
+
+        summary = {
+            "grant_id": str(grant.id),
+            "expires_at": expiry.isoformat(),
+            "duration_minutes": 30,
+            "patient": {
+                "id": str(patient.id),
+                "name": f"{patient.first_name} {patient.last_name}".strip(),
+                "gender": patient.gender,
+                "dob": patient.dob.isoformat() if patient.dob else None,
+                "blood_group": patient.blood_group,
+                "emergency_contact": patient.emergency_contact,
+                "emergency_phone": patient.emergency_phone,
+            },
+            "allergies": [
+                {"allergen": a.allergen, "reaction": a.reaction, "severity": a.severity}
+                for a in patient.allergies.all()
+            ],
+            "active_medications": [
+                {"medication_name": m.medication_name, "dosage": m.dosage, "status": m.status}
+                for m in patient.prescriptions.all()
+            ],
+            "major_conditions": [
+                {"code": c.code, "description": c.description, "onset_date": c.onset_date.isoformat() if c.onset_date else None}
+                for c in patient.conditions.all()
+            ],
+        }
+        return Response(summary, status=status.HTTP_201_CREATED)

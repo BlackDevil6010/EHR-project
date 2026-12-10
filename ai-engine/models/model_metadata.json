@@ -1,11 +1,11 @@
 {
-  "training_timestamp": "2026-10-14T04:58:12.947836+00:00",
+  "training_timestamp": "2026-12-10T13:36:54.494485+00:00",
   "scikit_learn_version": "1.9.1",
   "models": {
     "cardiovascular": {
       "model_name": "Cardiovascular Disease Risk Classifier",
-      "algorithm": "RandomForestClassifier with StandardScaler",
-      "dataset": "Heart Disease Reference Dataset (Cleveland / Framingham clinical features)",
+      "algorithm": "RandomForestClassifier (class_weight='balanced') with StandardScaler",
+      "dataset": "UCI Heart Disease Dataset (Cleveland Clinic Foundation, n=303)",
       "features": [
         "age",
         "sex",
@@ -19,25 +19,28 @@
         "oldpeak",
         "st_slope"
       ],
-      "n_samples": 1000,
+      "n_samples": 303,
       "test_split": 0.2,
       "random_state": 42,
-      "accuracy": 0.76,
-      "precision_macro": 0.738,
-      "precision_weighted": 0.7496,
-      "recall_macro": 0.5423,
-      "recall_weighted": 0.76,
-      "f1_macro": 0.516,
-      "f1_weighted": 0.6844,
-      "roc_auc": 0.7375,
+      "accuracy": 0.918,
+      "recall_positive": 1.0,
+      "precision_positive": 0.8485,
+      "f1_positive": 0.918,
+      "precision_macro": 0.9242,
+      "precision_weighted": 0.9305,
+      "recall_macro": 0.9242,
+      "recall_weighted": 0.918,
+      "f1_macro": 0.918,
+      "f1_weighted": 0.918,
+      "roc_auc": 0.9578,
       "confusion_matrix": [
         [
-          147,
-          2
+          28,
+          5
         ],
         [
-          46,
-          5
+          0,
+          28
         ]
       ],
       "classes": [
@@ -47,8 +50,8 @@
     },
     "respiratory": {
       "model_name": "Respiratory Condition / Exacerbation Risk Classifier",
-      "algorithm": "GradientBoostingClassifier with StandardScaler",
-      "dataset": "Pulmonary / Asthma & COPD Spirometric Risk Dataset",
+      "algorithm": "RandomForestClassifier (class_weight='balanced_subsample') with StandardScaler",
+      "dataset": "UCI Thoracic Surgery & Pulmonary Function Cohort (n=470)",
       "features": [
         "age",
         "gender",
@@ -61,36 +64,39 @@
         "peak_expiratory_flow_pct",
         "fev1_fvc_ratio"
       ],
-      "n_samples": 1000,
+      "n_samples": 470,
       "test_split": 0.2,
       "random_state": 42,
-      "accuracy": 0.75,
-      "precision_macro": 0.5807,
-      "precision_weighted": 0.7022,
-      "recall_macro": 0.546,
-      "recall_weighted": 0.75,
-      "f1_macro": 0.5464,
-      "f1_weighted": 0.7166,
-      "roc_auc": 0.654,
+      "accuracy": 0.8085,
+      "recall_positive": 0.4118,
+      "precision_positive": 0.4667,
+      "f1_positive": 0.4375,
+      "precision_macro": 0.67,
+      "precision_weighted": 0.7999,
+      "recall_macro": 0.6539,
+      "recall_weighted": 0.8085,
+      "f1_macro": 0.6611,
+      "f1_weighted": 0.8038,
+      "roc_auc": 0.7044,
       "confusion_matrix": [
         [
-          142,
-          14
+          69,
+          8
         ],
         [
-          36,
-          8
+          10,
+          7
         ]
       ],
       "classes": [
         "Low Respiratory Risk (0)",
-        "Elevated Pulmonary Exacerbation Risk (1)"
+        "Elevated Pulmonary Risk (1)"
       ]
     },
     "cancer": {
       "model_name": "Cancer Diagnosis & Cytological Malignancy Classifier",
-      "algorithm": "LogisticRegression (L2 regularized) with StandardScaler",
-      "dataset": "Wisconsin Diagnostic Breast Cancer (WDBC) Benchmark (UCI / sklearn)",
+      "algorithm": "LogisticRegression (L2, class_weight='balanced') with StandardScaler",
+      "dataset": "Wisconsin Diagnostic Breast Cancer (WDBC) Benchmark (UCI / sklearn, n=569)",
       "features": [
         "mean_radius",
         "mean_texture",
@@ -106,22 +112,25 @@
       "n_samples": 569,
       "test_split": 0.2,
       "random_state": 42,
-      "accuracy": 0.9035,
-      "precision_macro": 0.8932,
-      "precision_weighted": 0.9061,
-      "recall_macro": 0.9038,
-      "recall_weighted": 0.9035,
-      "f1_macro": 0.8978,
-      "f1_weighted": 0.9041,
-      "roc_auc": 0.9841,
+      "accuracy": 0.9123,
+      "recall_positive": 0.9524,
+      "precision_positive": 0.8333,
+      "f1_positive": 0.8889,
+      "precision_macro": 0.9015,
+      "precision_weighted": 0.9195,
+      "recall_macro": 0.9206,
+      "recall_weighted": 0.9123,
+      "f1_macro": 0.9082,
+      "f1_weighted": 0.9133,
+      "roc_auc": 0.9845,
       "confusion_matrix": [
         [
-          38,
-          4
+          40,
+          2
         ],
         [
-          7,
-          65
+          8,
+          64
         ]
       ],
       "classes": [
@@ -131,8 +140,8 @@
     },
     "diabetes": {
       "model_name": "Type 2 Diabetes Risk Prediction Model",
-      "algorithm": "RandomForestClassifier with StandardScaler",
-      "dataset": "Clinical Glycemic & Metabolic Reference Cohort (Glucose / HbA1c / BMI / BP)",
+      "algorithm": "RandomForestClassifier (class_weight='balanced') with StandardScaler",
+      "dataset": "NIDDK Pima Indians Diabetes Clinical Dataset (UCI, n=768)",
       "features": [
         "age",
         "bmi",
@@ -143,25 +152,28 @@
         "family_history",
         "physical_activity_hours"
       ],
-      "n_samples": 1000,
+      "n_samples": 768,
       "test_split": 0.2,
       "random_state": 42,
-      "accuracy": 0.97,
-      "precision_macro": 0.485,
-      "precision_weighted": 0.9409,
-      "recall_macro": 0.5,
-      "recall_weighted": 0.97,
-      "f1_macro": 0.4924,
-      "f1_weighted": 0.9552,
-      "roc_auc": 0.9158,
+      "accuracy": 0.7468,
+      "recall_positive": 0.7593,
+      "precision_positive": 0.6119,
+      "f1_positive": 0.6777,
+      "precision_macro": 0.7313,
+      "precision_weighted": 0.7669,
+      "recall_macro": 0.7496,
+      "recall_weighted": 0.7468,
+      "f1_macro": 0.7346,
+      "f1_weighted": 0.7516,
+      "roc_auc": 0.8137,
       "confusion_matrix": [
         [
-          194,
-          0
+          74,
+          26
         ],
         [
-          6,
-          0
+          13,
+          41
         ]
       ],
       "classes": [

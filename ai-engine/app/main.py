@@ -132,6 +132,59 @@ def health_check():
 def get_models_metadata():
     return model_metadata
 
+
+def _explain_prediction(pipeline, feature_names, features_row, positive_class_idx=1, top_k=4):
+    """Compute per-feature signed clinical attributions using the fitted scaler and classifier."""
+    try:
+        scaler = pipeline.named_steps.get('scaler')
+        clf = pipeline.named_steps.get('classifier')
+        x = np.asarray(features_row, dtype=float).ravel()
+        if scaler is not None and hasattr(scaler, 'mean_') and hasattr(scaler, 'scale_'):
+            z = (x - scaler.mean_) / np.where(scaler.scale_ == 0, 1.0, scaler.scale_)
+        else:
+            z = x
+
+        if hasattr(clf, 'coef_'):
+            weights = np.asarray(clf.coef_[0], dtype=float)
+            if positive_class_idx == 0:
+                weights = -weights
+            raw_contrib = z * weights
+        elif hasattr(clf, 'feature_importances_'):
+            importances = np.asarray(clf.feature_importances_, dtype=float)
+            raw_contrib = z * importances
+        else:
+            raw_contrib = z
+
+        ranked = sorted(
+            zip(feature_names, x.tolist(), raw_contrib.tolist()),
+            key=lambda item: abs(item[2]),
+            reverse=True
+        )[:top_k]
+
+        explanations = []
+        raised = []
+        for fname, fval, contrib in ranked:
+            direction = "raised" if contrib >= 0 else "lowered"
+            label = fname.replace('_', ' ').title()
+            if contrib >= 0:
+                raised.append(label)
+            explanations.append({
+                "feature": fname,
+                "label": label,
+                "value": round(float(fval), 3),
+                "impact": round(float(contrib), 4),
+                "direction": direction,
+                "summary": f"{label} ({round(float(fval), 2)}) {direction} risk score"
+            })
+
+        if raised:
+            summary = f"{' and '.join(raised[:2])} raised the risk score."
+        else:
+            summary = "Evaluated clinical markers are within baseline protective ranges."
+        return explanations, summary
+    except Exception:
+        return [], "Feature attribution unavailable."
+
 @app.post("/predict/cardiovascular", dependencies=[Depends(verify_service_key)])
 def predict_cardiovascular(data: CardiovascularInput):
     if not cardio_model:
@@ -144,6 +197,12 @@ def predict_cardiovascular(data: CardiovascularInput):
     ]])
     pred = int(cardio_model.predict(features)[0])
     prob = float(cardio_model.predict_proba(features)[0, 1])
+    explanations, explanation_summary = _explain_prediction(
+        cardio_model,
+        ['age', 'sex', 'chest_pain_type', 'resting_bp', 'cholesterol', 'fasting_bs', 'rest_ecg', 'max_heart_rate', 'exercise_angina', 'oldpeak', 'st_slope'],
+        features[0],
+        positive_class_idx=1
+    )
     
     if prob >= 0.65:
         tier = "High"
@@ -154,11 +213,13 @@ def predict_cardiovascular(data: CardiovascularInput):
         
     return {
         "model_name": "Cardiovascular Disease Risk Model",
-        "algorithm": "RandomForestClassifier with StandardScaler",
+        "algorithm": "RandomForestClassifier (balanced) with StandardScaler",
         "predicted_class": pred,
         "predicted_label": "Elevated Cardiovascular Risk" if pred == 1 else "Low/Normal Cardiovascular Risk",
         "risk_probability": round(prob, 4),
         "risk_tier": tier,
+        "explanations": explanations,
+        "explanation_summary": explanation_summary,
         "features_evaluated": data.dict(),
         "clinical_disclaimer": "AI Clinical Decision Support Aid only — Not a definitive diagnosis. Requires clinical verification by licensed physician."
     }
@@ -175,6 +236,12 @@ def predict_respiratory(data: RespiratoryInput):
     ]])
     pred = int(resp_model.predict(features)[0])
     prob = float(resp_model.predict_proba(features)[0, 1])
+    explanations, explanation_summary = _explain_prediction(
+        resp_model,
+        ['age', 'gender', 'smoking_pack_years', 'bmi', 'wheezing', 'shortness_of_breath', 'chronic_cough', 'chest_tightness', 'peak_expiratory_flow_pct', 'fev1_fvc_ratio'],
+        features[0],
+        positive_class_idx=1
+    )
     
     if prob >= 0.65:
         tier = "High"
@@ -185,11 +252,13 @@ def predict_respiratory(data: RespiratoryInput):
         
     return {
         "model_name": "Respiratory Condition / Exacerbation Risk Model",
-        "algorithm": "GradientBoostingClassifier with StandardScaler",
+        "algorithm": "RandomForestClassifier (balanced_subsample) with StandardScaler",
         "predicted_class": pred,
         "predicted_label": "Elevated Pulmonary Exacerbation Risk" if pred == 1 else "Low Respiratory Risk",
         "risk_probability": round(prob, 4),
         "risk_tier": tier,
+        "explanations": explanations,
+        "explanation_summary": explanation_summary,
         "features_evaluated": data.dict(),
         "clinical_disclaimer": "AI Clinical Decision Support Aid only — Not a definitive diagnosis. Requires spirometric and clinical evaluation."
     }
@@ -207,6 +276,12 @@ def predict_cancer(data: CancerInput):
     pred = int(cancer_model.predict(features)[0]) # 0 = malignant, 1 = benign
     probs = cancer_model.predict_proba(features)[0]
     malignant_prob = float(probs[0])
+    explanations, explanation_summary = _explain_prediction(
+        cancer_model,
+        ['mean_radius', 'mean_texture', 'mean_perimeter', 'mean_area', 'mean_smoothness', 'mean_compactness', 'mean_concavity', 'mean_concave_points', 'mean_symmetry', 'worst_area'],
+        features[0],
+        positive_class_idx=0
+    )
     
     if malignant_prob >= 0.60:
         tier = "High Malignancy Risk"
@@ -217,12 +292,14 @@ def predict_cancer(data: CancerInput):
         
     return {
         "model_name": "Cancer Diagnosis & Cytological Malignancy Model",
-        "algorithm": "LogisticRegression (L2) with StandardScaler",
+        "algorithm": "LogisticRegression (L2, balanced) with StandardScaler",
         "predicted_class": pred,
         "predicted_label": "Malignant Cytopathology" if pred == 0 else "Benign / Normal Cytopathology",
         "malignancy_probability": round(malignant_prob, 4),
         "benign_probability": round(float(probs[1]), 4),
         "risk_tier": tier,
+        "explanations": explanations,
+        "explanation_summary": explanation_summary,
         "features_evaluated": data.dict(),
         "clinical_disclaimer": "AI Cytopathology Decision Support Aid only — Not a histopathological diagnosis. Requires histological biopsy confirmation."
     }
@@ -238,6 +315,12 @@ def predict_diabetes(data: DiabetesInput):
     ]])
     pred = int(diabetes_model.predict(features)[0])
     prob = float(diabetes_model.predict_proba(features)[0, 1])
+    explanations, explanation_summary = _explain_prediction(
+        diabetes_model,
+        ['age', 'bmi', 'fasting_glucose', 'hba1c', 'systolic_bp', 'diastolic_bp', 'family_history', 'physical_activity_hours'],
+        features[0],
+        positive_class_idx=1
+    )
     
     if prob >= 0.65 or data.fasting_glucose >= 126 or data.hba1c >= 6.5:
         tier = "High"
@@ -248,11 +331,13 @@ def predict_diabetes(data: DiabetesInput):
         
     return {
         "model_name": "Type 2 Diabetes Risk Prediction Model",
-        "algorithm": "RandomForestClassifier with StandardScaler",
+        "algorithm": "RandomForestClassifier (balanced) with StandardScaler",
         "predicted_class": pred,
         "predicted_label": "Elevated Type 2 Diabetes Risk" if (pred == 1 or tier == "High") else ("Moderate Glycemic Risk / Prediabetic" if tier == "Moderate" else "Low / Normal Glycemic Risk"),
         "risk_probability": round(prob, 4),
         "risk_tier": tier,
+        "explanations": explanations,
+        "explanation_summary": explanation_summary,
         "features_evaluated": data.dict(),
         "clinical_disclaimer": "AI Clinical Decision Support Aid only — Not a definitive diagnosis. Requires laboratory fasting plasma glucose or oral glucose tolerance verification."
     }

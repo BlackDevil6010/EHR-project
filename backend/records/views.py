@@ -125,10 +125,71 @@ class PrescriptionViewSet(PatientRecordViewSetMixin, viewsets.ReadOnlyModelViewS
     serializer_class = PrescriptionSerializer
 
 
+from rest_framework.views import APIView
+
+
 class ObservationViewSet(PatientRecordViewSetMixin, viewsets.ReadOnlyModelViewSet):
     resource_name = 'observations'
     queryset = Observation.objects.all().order_by('-date')
     serializer_class = ObservationSerializer
+
+
+class ConfirmObservationView(APIView):
+    """Report-to-Record: Doctor confirms OCR-extracted lab values and saves as an Observation."""
+    permission_classes = [IsDoctor]
+
+    def post(self, request, patient_pk):
+        patient = get_object_or_404(Patient, id=patient_pk)
+        doctor = getattr(request.user, 'doctor', None)
+        if not doctor:
+            raise PermissionDenied("Verified doctor profile required.")
+
+        is_allowed, _, reason = validate_doctor_consent(
+            doctor, patient, resource_name='observations', action='write_observation'
+        )
+        if not is_allowed:
+            raise PermissionDenied(reason)
+
+        items = request.data.get('observations')
+        if not items:
+            items = [{
+                'test_name': request.data.get('test_name'),
+                'value': request.data.get('value'),
+                'units': request.data.get('units', ''),
+                'reference_range': request.data.get('reference_range', ''),
+            }]
+
+        created = []
+        now = timezone.now()
+        for item in items:
+            t_name = (item.get('test_name') or '').strip()
+            t_val = str(item.get('value') or '').strip()
+            if not t_name or not t_val:
+                continue
+            obs = Observation.objects.create(
+                patient=patient,
+                date=now,
+                test_name=t_name,
+                value=t_val,
+                units=(item.get('units') or '').strip(),
+                reference_range=(item.get('reference_range') or '').strip(),
+                status='final',
+            )
+            created.append(ObservationSerializer(obs).data)
+
+        if not created:
+            return Response({'error': 'At least one observation with test_name and value is required.'}, status=400)
+
+        AuditLog.objects.create(
+            action='OCR_OBSERVATION_SAVED',
+            resource='Observation',
+            patient=patient,
+            doctor=doctor,
+            hospital=doctor.hospital,
+            purpose='Doctor confirmed OCR lab report values into patient EHR',
+            metadata={'count': len(created)}
+        )
+        return Response({'saved': len(created), 'observations': created}, status=201)
 
 
 class ProcedureViewSet(PatientRecordViewSetMixin, viewsets.ReadOnlyModelViewSet):

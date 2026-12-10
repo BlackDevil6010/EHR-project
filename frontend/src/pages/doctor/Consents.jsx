@@ -11,6 +11,55 @@ export default function Consents() {
   const [search, setSearch] = useState('');
   const [activeView, setActiveView] = useState('consents'); // 'consents' | 'audit'
 
+  // Emergency QR Access Modal State
+  const [emergencyModal, setEmergencyModal] = useState(false);
+  const [emergencyHealthId, setEmergencyHealthId] = useState('');
+  const [emergencyReason, setEmergencyReason] = useState('');
+  const [emergencyLoading, setEmergencyLoading] = useState(false);
+  const [emergencyResult, setEmergencyResult] = useState(null);
+  const [emergencyError, setEmergencyError] = useState('');
+
+  // Import FHIR R4 Bundle Modal State
+  const [importModal, setImportModal] = useState(false);
+  const [importJson, setImportJson] = useState('');
+  const [importLoading, setImportLoading] = useState(false);
+  const [importResult, setImportResult] = useState(null);
+  const [importError, setImportError] = useState('');
+
+  const handleEmergencySubmit = async (e) => {
+    e.preventDefault();
+    setEmergencyError('');
+    setEmergencyLoading(true);
+    try {
+      const res = await api.post('consents/emergency-access/', {
+        health_id: emergencyHealthId.trim(),
+        justification: emergencyReason.trim(),
+      });
+      setEmergencyResult(res.data);
+      fetchConsentsAndAudit();
+    } catch (err) {
+      setEmergencyError(err.response?.data?.error || err.response?.data?.justification || 'Failed to grant emergency access.');
+    } finally {
+      setEmergencyLoading(false);
+    }
+  };
+
+  const handleFhirImport = async (e) => {
+    e.preventDefault();
+    setImportError('');
+    setImportLoading(true);
+    try {
+      const parsed = JSON.parse(importJson);
+      const res = await api.post('fhir/Bundle/', parsed);
+      setImportResult(res.data);
+      fetchConsentsAndAudit();
+    } catch (err) {
+      setImportError(err.response?.data?.error || 'Invalid FHIR R4 Bundle JSON.');
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
   const userStr = localStorage.getItem('user');
   const doctorId = userStr ? JSON.parse(userStr).doctor_id : null;
 
@@ -79,7 +128,22 @@ export default function Consents() {
           </p>
         </div>
 
-        <div className="flex bg-white p-1 rounded-xl border border-slate-200 shadow-xs self-start">
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            onClick={() => { setEmergencyResult(null); setEmergencyError(''); setEmergencyModal(true); }}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-red-600 text-white hover:bg-red-700 shadow-xs transition-colors"
+          >
+            <ShieldAlert className="w-4 h-4" />
+            Emergency QR Access
+          </button>
+          <button
+            onClick={() => { setImportResult(null); setImportError(''); setImportModal(true); }}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-600 text-white hover:bg-teal-700 shadow-xs transition-colors"
+          >
+            <ArrowRight className="w-4 h-4" />
+            Import FHIR Bundle
+          </button>
+          <div className="flex bg-white p-1 rounded-xl border border-slate-200 shadow-xs">
           <button
             onClick={() => setActiveView('consents')}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors ${
@@ -98,6 +162,7 @@ export default function Consents() {
             <History className="w-4 h-4" />
             HIPAA Audit Trail ({auditLogs.length})
           </button>
+          </div>
         </div>
       </div>
 
@@ -326,6 +391,135 @@ export default function Consents() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Emergency QR Access Modal */}
+      {emergencyModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 border border-red-100 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-red-700">
+                <ShieldAlert className="w-5 h-5" />
+                <h3 className="font-bold text-lg">Emergency QR Break-Glass Access (30 Min)</h3>
+              </div>
+              <button onClick={() => setEmergencyModal(false)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+            </div>
+            {!emergencyResult ? (
+              <form onSubmit={handleEmergencySubmit} className="space-y-4">
+                <p className="text-xs text-slate-500">
+                  For unconscious or critical patients. Shows only life-saving details (blood group, allergies, medications, conditions, emergency contact) for 30 minutes and notifies the patient.
+                </p>
+                {emergencyError && <div className="p-2.5 text-xs bg-red-50 text-red-700 rounded-lg border border-red-200">{emergencyError}</div>}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Patient Health ID (from QR) *</label>
+                  <input
+                    type="text"
+                    required
+                    value={emergencyHealthId}
+                    onChange={(e) => setEmergencyHealthId(e.target.value)}
+                    placeholder="e.g. A1B2C3D4E5F60708"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Emergency Reason / Justification *</label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={emergencyReason}
+                    onChange={(e) => setEmergencyReason(e.target.value)}
+                    placeholder="e.g. Unconscious trauma patient in ER — need allergy & blood group check"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setEmergencyModal(false)} className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+                  <button type="submit" disabled={emergencyLoading} className="px-4 py-2 text-xs font-bold bg-red-600 text-white hover:bg-red-700 rounded-xl disabled:opacity-50">
+                    {emergencyLoading ? 'Unlocking...' : 'Unlock 30-Min Emergency Summary'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-3 text-sm">
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 font-semibold">
+                  Active for {emergencyResult.duration_minutes} minutes (expires {new Date(emergencyResult.expires_at).toLocaleTimeString()}). Logged to Audit Trail.
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl">
+                  <div><span className="font-bold text-slate-500">Patient:</span> {emergencyResult.patient?.name}</div>
+                  <div><span className="font-bold text-slate-500">Blood Group:</span> <span className="font-bold text-red-700">{emergencyResult.patient?.blood_group || 'Unknown'}</span></div>
+                  <div><span className="font-bold text-slate-500">Emergency Contact:</span> {emergencyResult.patient?.emergency_contact || 'Not set'}</div>
+                  <div><span className="font-bold text-slate-500">Phone:</span> {emergencyResult.patient?.emergency_phone || 'Not set'}</div>
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold uppercase text-red-600 mb-1">Allergies</h4>
+                  <ul className="text-xs space-y-1">
+                    {emergencyResult.allergies?.length ? emergencyResult.allergies.map((a, i) => (
+                      <li key={i} className="bg-red-50 px-2.5 py-1.5 rounded-lg">{a.allergen} ({a.severity || 'unknown'})</li>
+                    )) : <li className="text-slate-400">No recorded allergies</li>}
+                  </ul>
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold uppercase text-slate-600 mb-1">Active Medications</h4>
+                  <ul className="text-xs space-y-1">
+                    {emergencyResult.active_medications?.length ? emergencyResult.active_medications.map((m, i) => (
+                      <li key={i} className="bg-slate-50 px-2.5 py-1.5 rounded-lg">{m.medication_name} {m.dosage ? `— ${m.dosage}` : ''}</li>
+                    )) : <li className="text-slate-400">No active medications</li>}
+                  </ul>
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold uppercase text-slate-600 mb-1">Major Conditions</h4>
+                  <ul className="text-xs space-y-1">
+                    {emergencyResult.major_conditions?.length ? emergencyResult.major_conditions.map((c, i) => (
+                      <li key={i} className="bg-slate-50 px-2.5 py-1.5 rounded-lg">{c.description}</li>
+                    )) : <li className="text-slate-400">No recorded conditions</li>}
+                  </ul>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Import FHIR R4 Bundle Modal */}
+      {importModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-lg text-slate-800">Import Cross-Hospital FHIR R4 Bundle</h3>
+              <button onClick={() => setImportModal(false)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+            </div>
+            {!importResult ? (
+              <form onSubmit={handleFhirImport} className="space-y-3">
+                <p className="text-xs text-slate-500">Paste a FHIR R4 Bundle JSON exported from another MediLink hospital to import Patient, Encounters, Conditions, Observations, MedicationRequests, and Allergies.</p>
+                {importError && <div className="p-2.5 text-xs bg-red-50 text-red-700 rounded-lg border border-red-200">{importError}</div>}
+                <textarea
+                  required
+                  rows={8}
+                  value={importJson}
+                  onChange={(e) => setImportJson(e.target.value)}
+                  placeholder='{"resourceType": "Bundle", "type": "collection", "entry": [...]}'
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setImportModal(false)} className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+                  <button type="submit" disabled={importLoading} className="px-4 py-2 text-xs font-bold bg-teal-600 text-white hover:bg-teal-700 rounded-xl disabled:opacity-50">
+                    {importLoading ? 'Importing...' : 'Import FHIR Bundle'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 font-semibold">
+                  Imported {importResult.patient_name} successfully!
+                </div>
+                <pre className="bg-slate-50 p-3 rounded-xl overflow-x-auto">{JSON.stringify(importResult.imported_counts, null, 2)}</pre>
+                <div className="flex justify-end">
+                  <button onClick={() => setImportModal(false)} className="px-4 py-2 text-xs font-bold bg-slate-800 text-white rounded-xl">Done</button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

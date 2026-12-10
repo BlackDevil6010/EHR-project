@@ -180,7 +180,7 @@ export default function PatientDetails() {
     setFhirLoading(true);
     try {
       const accessToken = localStorage.getItem('accessToken');
-      const res = await fetch(`${BACKEND_ORIGIN}/fhir/Patient/${id}/`, {
+      const res = await fetch(`${BACKEND_ORIGIN}/fhir/Patient/${id}/$everything/`, {
         headers: { Authorization: `Bearer ${accessToken}` }
       });
       const data = await res.json();

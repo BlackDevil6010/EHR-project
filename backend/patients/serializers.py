@@ -85,23 +85,45 @@ class PatientSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         if not request or not request.user or request.user.role != 'doctor':
             return 'NO_ACCESS'
-            
-        doctor_id = request.query_params.get('doctor_id') or request.headers.get('X-Doctor-ID')
-        if not doctor_id and hasattr(request.user, 'doctor'):
-            doctor_id = request.user.doctor.source_id
-            
-        if not doctor_id:
+
+        doctor = getattr(request.user, 'doctor', None)
+        if not doctor:
             return 'NO_ACCESS'
-            
+
         from consent.models import AccessGrant
-        
-        # Check active grants first
-        grants = AccessGrant.objects.filter(doctor__source_id=doctor_id, patient=obj).order_by('-request_date')
+        grants = AccessGrant.objects.filter(doctor=doctor, patient=obj).order_by('-approval_date', '-request_date')
         if not grants.exists():
             return 'NO_ACCESS'
-            
+
         latest = grants.first()
         if latest.status == 'approved' and not latest.is_active:
             return 'EXPIRED'
-        
+
         return latest.status.upper()
+
+
+class PatientMinimalSerializer(serializers.ModelSerializer):
+    """Minimal identification serializer for doctors without active patient consent."""
+    primary_hospital = HospitalSerializer(read_only=True)
+    access_state = serializers.SerializerMethodField()
+    age = serializers.SerializerMethodField()
+    disease_category = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Patient
+        fields = [
+            'id', 'source_id', 'first_name', 'last_name', 'gender',
+            'age', 'disease_category', 'access_state', 'primary_hospital'
+        ]
+
+    def get_age(self, obj):
+        if not obj.dob:
+            return None
+        today = datetime.date.today()
+        return today.year - obj.dob.year - ((today.month, today.day) < (obj.dob.month, obj.dob.day))
+
+    def get_disease_category(self, obj):
+        return PatientSerializer.get_disease_category(self, obj)
+
+    def get_access_state(self, obj):
+        return PatientSerializer.get_access_state(self, obj)

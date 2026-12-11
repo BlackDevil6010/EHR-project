@@ -189,25 +189,49 @@ def export_patient_bundle(patient: Patient) -> dict:
     }
 
 
+SUPPORTED_RESOURCE_TYPES = {
+    "Patient", "Encounter", "Condition", "Observation", "MedicationRequest", "AllergyIntolerance"
+}
+
+
 @transaction.atomic
 def import_fhir_bundle(bundle_data: dict, target_hospital=None) -> dict:
     """Import a FHIR R4 Bundle (Patient + clinical resources) into MediLink."""
     if not isinstance(bundle_data, dict) or bundle_data.get("resourceType") != "Bundle":
         raise ValueError("Invalid payload: expected a FHIR R4 Bundle with resourceType='Bundle'.")
 
-    entries = bundle_data.get("entry") or []
-    resources = [e.get("resource") for e in entries if isinstance(e, dict) and isinstance(e.get("resource"), dict)]
+    entries = bundle_data.get("entry")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("FHIR Bundle must contain a non-empty 'entry' list.")
+
+    resources = []
+    for e in entries:
+        if not isinstance(e, dict) or not isinstance(e.get("resource"), dict):
+            raise ValueError("Malformed Bundle entry: each entry must contain a resource object.")
+        res = e["resource"]
+        rtype = res.get("resourceType")
+        if rtype not in SUPPORTED_RESOURCE_TYPES:
+            raise ValueError(f"Unsupported FHIR resourceType: '{rtype}'.")
+        resources.append(res)
 
     patient_res = next((r for r in resources if r.get("resourceType") == "Patient"), None)
     if not patient_res:
         raise ValueError("FHIR Bundle must contain a Patient resource.")
 
-    ext_id = str(patient_res.get("id") or "")
+    ext_id = str(patient_res.get("id") or "").strip()
     names = patient_res.get("name") or [{}]
     name_obj = names[0] if names else {}
     given = name_obj.get("given") or [""]
     first_name = given[0] if given else (name_obj.get("text", "Imported").split(" ")[0])
     last_name = name_obj.get("family") or "Patient"
+    birth_date = patient_res.get("birthDate")
+
+    # Extract verified Health ID identifier if present
+    ndhm_id = None
+    for ident in patient_res.get("identifier") or []:
+        if isinstance(ident, dict) and ident.get("value"):
+            if "healthid" in (ident.get("system") or "").lower() or not ndhm_id:
+                ndhm_id = str(ident["value"]).strip()
 
     blood_group = None
     for ext in patient_res.get("extension") or []:
@@ -227,14 +251,33 @@ def import_fhir_bundle(bundle_data: dict, target_hospital=None) -> dict:
             emergency_phone = c0["telecom"][0].get("value")
 
     source_key = f"fhir:{ext_id}" if ext_id else None
-    patient = Patient.objects.filter(source_id=source_key).first() if source_key else None
+    patient = None
+    if ndhm_id:
+        hid_obj = PatientHealthID.objects.filter(health_id_str=ndhm_id).select_related("patient").first()
+        if hid_obj:
+            patient = hid_obj.patient
+    if not patient and source_key:
+        patient = Patient.objects.filter(source_id=source_key).first()
+
     if not patient:
+        # Guard against silent auto-merge on name + DOB without a verified identifier
+        if first_name and last_name and birth_date:
+            ambiguous = Patient.objects.filter(
+                first_name__iexact=first_name,
+                last_name__iexact=last_name,
+                dob=birth_date
+            ).exists()
+            if ambiguous:
+                raise ValueError(
+                    "Potential duplicate patient detected by name and date of birth without a matching verified identifier; route for manual review."
+                )
+
         patient = Patient.objects.create(
             source_id=source_key,
             first_name=first_name,
             last_name=last_name,
             gender=patient_res.get("gender"),
-            dob=patient_res.get("birthDate"),
+            dob=birth_date,
             blood_group=blood_group,
             address=address_text,
             emergency_contact=emergency_contact,
@@ -252,31 +295,35 @@ def import_fhir_bundle(bundle_data: dict, target_hospital=None) -> dict:
     }
     encounter_map = {}
 
-    for res in resources:
+    # Pass 1: Process all Encounters first so out-of-order references resolve cleanly
+    for res in [r for r in resources if r.get("resourceType") == "Encounter"]:
+        rid = str(res.get("id") or uuid.uuid4())
+        r_source = f"fhir:Encounter:{rid}"
+        period = res.get("period") or {}
+        enc_type = (res.get("type") or [{}])[0].get("text") or (res.get("class") or {}).get("display") or "Ambulatory"
+        reason = (res.get("reasonCode") or [{}])[0].get("text")
+        enc, created = Encounter.objects.get_or_create(
+            source_id=r_source,
+            defaults={
+                "patient": patient,
+                "hospital": target_hospital,
+                "encounter_type": enc_type,
+                "start_date": period.get("start"),
+                "end_date": period.get("end"),
+                "reason": reason,
+            },
+        )
+        encounter_map[f"Encounter/{rid}"] = enc
+        if created:
+            counts["Encounter"] += 1
+
+    # Pass 2: Process clinical resources referencing Encounters
+    for res in [r for r in resources if r.get("resourceType") not in ("Patient", "Encounter")]:
         rtype = res.get("resourceType")
         rid = str(res.get("id") or uuid.uuid4())
         r_source = f"fhir:{rtype}:{rid}"
 
-        if rtype == "Encounter":
-            period = res.get("period") or {}
-            enc_type = (res.get("type") or [{}])[0].get("text") or (res.get("class") or {}).get("display") or "Ambulatory"
-            reason = (res.get("reasonCode") or [{}])[0].get("text")
-            enc, created = Encounter.objects.get_or_create(
-                source_id=r_source,
-                defaults={
-                    "patient": patient,
-                    "hospital": target_hospital,
-                    "encounter_type": enc_type,
-                    "start_date": period.get("start"),
-                    "end_date": period.get("end"),
-                    "reason": reason,
-                },
-            )
-            encounter_map[f"Encounter/{rid}"] = enc
-            if created:
-                counts["Encounter"] += 1
-
-        elif rtype == "Condition":
+        if rtype == "Condition":
             code_obj = res.get("code") or {}
             coding = (code_obj.get("coding") or [{}])[0]
             desc = code_obj.get("text") or coding.get("display") or "Imported Condition"

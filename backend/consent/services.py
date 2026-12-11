@@ -6,6 +6,23 @@ from audit.models import AuditLog
 
 logger = logging.getLogger(__name__)
 
+ALLOWED_SCOPES = {
+    'full', 'encounters', 'conditions', 'observations', 'labs', 'lab_reports',
+    'prescriptions', 'medications', 'procedures', 'allergies', 'clinical_review',
+    'emergency_summary'
+}
+
+
+def validate_scopes(raw_scopes):
+    """Validate requested consent scopes against explicit whitelist."""
+    scopes = parse_scopes(raw_scopes)
+    if not scopes:
+        return ['full']
+    invalid = [s for s in scopes if s not in ALLOWED_SCOPES]
+    if invalid:
+        raise ValueError(f"Unsupported consent scope(s): {', '.join(invalid)}")
+    return scopes
+
 def parse_scopes(scope_data):
     """Safely parse scope list from JSONField, list, or string representation."""
     if isinstance(scope_data, list):
@@ -22,7 +39,7 @@ def parse_scopes(scope_data):
         return [scope_data.strip()]
     return []
 
-def validate_doctor_consent(doctor, patient, resource_name='full', action='read'):
+def validate_doctor_consent(doctor, patient, resource_name='full', action='read', log_audit=True):
     """
     Centralized consent authorization service.
     Validates:
@@ -36,47 +53,61 @@ def validate_doctor_consent(doctor, patient, resource_name='full', action='read'
     if not doctor or not patient:
         return False, None, "Missing doctor or patient identifier."
 
-    # Look up active approved grants
+    # Look up grants ordered newest-first so revocation/rejection cannot be bypassed by older grants
     now = timezone.now()
-    grants = AccessGrant.objects.filter(
+    all_grants = AccessGrant.objects.filter(
         doctor=doctor,
-        patient=patient,
-        status='approved'
-    ).order_by('-approval_date', '-request_date')
+        patient=patient
+    ).exclude(status='pending').order_by('-approval_date', '-request_date')
 
-    valid_grant = None
-    expired_grant = None
-
-    for grant in grants:
-        if grant.expiry_date and grant.expiry_date <= now:
-            if not expired_grant:
-                expired_grant = grant
-            continue
-        if grant.status != 'approved':
-            continue
-        valid_grant = grant
-        break
-
-    if not valid_grant:
-        if expired_grant:
-            AuditLog.objects.create(
-                action='PATIENT_ACCESS_EXPIRED',
-                patient=patient,
-                doctor=doctor,
-                hospital=doctor.hospital,
-                resource=resource_name,
-                metadata={'grant_id': str(expired_grant.id), 'action': action}
-            )
-            return False, None, "Consent grant has expired."
-        else:
+    latest_decision = all_grants.first()
+    if latest_decision and latest_decision.status in ('revoked', 'rejected'):
+        if log_audit:
             AuditLog.objects.create(
                 action='PATIENT_RECORD_ACCESS_DENIED',
                 patient=patient,
                 doctor=doctor,
                 hospital=doctor.hospital,
                 resource=resource_name,
-                metadata={'reason': 'No active consent grant found', 'action': action}
+                metadata={'reason': f'Latest consent decision is {latest_decision.status}', 'action': action}
             )
+        return False, None, f"Consent grant has been {latest_decision.status}."
+
+    grants = all_grants.filter(status='approved')
+
+    valid_grant = None
+    expired_grant = None
+
+    for grant in grants:
+        if not grant.expiry_date or grant.expiry_date <= now:
+            if not expired_grant:
+                expired_grant = grant
+            continue
+        valid_grant = grant
+        break
+
+    if not valid_grant:
+        if expired_grant:
+            if log_audit:
+                AuditLog.objects.create(
+                    action='PATIENT_ACCESS_EXPIRED',
+                    patient=patient,
+                    doctor=doctor,
+                    hospital=doctor.hospital,
+                    resource=resource_name,
+                    metadata={'grant_id': str(expired_grant.id), 'action': action}
+                )
+            return False, None, "Consent grant has expired."
+        else:
+            if log_audit:
+                AuditLog.objects.create(
+                    action='PATIENT_RECORD_ACCESS_DENIED',
+                    patient=patient,
+                    doctor=doctor,
+                    hospital=doctor.hospital,
+                    resource=resource_name,
+                    metadata={'reason': 'No active consent grant found', 'action': action}
+                )
             return False, None, "No active patient consent grant found."
 
     # Scope verification

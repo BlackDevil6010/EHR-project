@@ -42,7 +42,8 @@ class AIModelsAndSecurityTests(unittest.TestCase):
     def test_verify_service_key_valid(self):
         """Valid internal service key passes verification."""
         import asyncio
-        valid_key = os.environ.get('INTERNAL_SERVICE_KEY', 'medilink-internal-secret-service-key-2026')
+        from app.main import DEFAULT_DEV_INTERNAL_KEY
+        valid_key = os.environ.get('INTERNAL_SERVICE_KEY', DEFAULT_DEV_INTERNAL_KEY)
         result = asyncio.run(verify_service_key(valid_key))
         self.assertTrue(result)
 

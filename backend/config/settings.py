@@ -161,7 +161,14 @@ else:
     ]))
 
 # Service-to-Service Internal Authentication Key
-INTERNAL_SERVICE_KEY = os.environ.get('INTERNAL_SERVICE_KEY', 'medilink-internal-secret-service-key-2026')
+DEFAULT_DEV_INTERNAL_KEY = 'medilink-dev-internal-service-key'
+INTERNAL_SERVICE_KEY = os.environ.get('INTERNAL_SERVICE_KEY')
+if not INTERNAL_SERVICE_KEY:
+    if not DEBUG or ENVIRONMENT == 'production':
+        raise ImproperlyConfigured("CRITICAL: INTERNAL_SERVICE_KEY environment variable is required in production.")
+    INTERNAL_SERVICE_KEY = DEFAULT_DEV_INTERNAL_KEY
+elif INTERNAL_SERVICE_KEY == DEFAULT_DEV_INTERNAL_KEY and (not DEBUG or ENVIRONMENT == 'production'):
+    raise ImproperlyConfigured("CRITICAL: Default development INTERNAL_SERVICE_KEY cannot be used in production.")
 
 # REST Framework Configuration
 REST_FRAMEWORK = {

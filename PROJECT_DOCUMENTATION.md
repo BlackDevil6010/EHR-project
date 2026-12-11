@@ -122,17 +122,18 @@ flowchart LR
   - `GET /api/me/` — Current authenticated user profile & role metadata.
   - `GET/PUT /api/doctor/profile/` — Retrieve or update physician profile.
 - **Patients & Interoperability**
-  - `GET /api/patients/` — List all patients with enriched `PatientSerializer` fields (`disease_category`, `primary_condition`, `age`, `health_id`, `conditions_count`, `prescriptions_count`, `allergies_list`, `encounters_count`, `latest_visit`, `access_state`).
-  - `GET /api/patients/lookup/?health_id=<id>` — Universal Health ID lookup.
-  - `GET/POST /api/patients/<uuid>/records/` — Retrieve scoped clinical chart or add new clinical entries (`CONDITION`, `PRESCRIPTION`, `ENCOUNTER`, `ALLERGY`).
-  - `GET /api/patients/<uuid>/fhir/` — Export patient chart as an **HL7 FHIR R4 Bundle**.
-  - `GET /api/patients/health-id/qr/` — Generate Emergency Health ID QR code image.
+  - `GET /api/patients/` & `GET /api/patients/<uuid>/` — Returns `PatientMinimalSerializer` (minimal identification only) to doctors without active consent, and `PatientSerializer` (full demographics & summary counts) only when authorized.
+  - `POST /api/patients/health-id/resolve/` — Resolve patient minimal identity from Health ID.
+  - `GET /api/patients/health-id/qr/` — Generate Health ID QR code image for the authenticated patient.
+  - `POST /api/patients/<uuid>/observations/confirm/` — Doctor confirms OCR-extracted lab values and saves `Observation` records.
+  - `GET /api/fhir/Patient/<uuid>/$everything/` (and `/fhir/Patient/<uuid>/$everything/`) — Export consented patient chart as an **HL7 FHIR R4 Bundle** (`Patient`, `Encounter`, `Condition`, `Observation`, `MedicationRequest`, `AllergyIntolerance`).
+  - `POST /api/fhir/Bundle/` (and `/fhir/Bundle/`) — Atomic FHIR R4 Bundle import (restricted to verified doctors/admins; rejects unverified name+DOB merges and resolves out-of-order Encounter references).
 - **Consent & Audit Governance**
-  - `GET /api/consents/` — List access grants for the current doctor or patient.
-  - `POST /api/consents/request/` — Doctor dispatches a scoped access request to a patient.
-  - `POST /api/consents/<uuid>/approve/` | `POST /api/consents/<uuid>/reject/` | `POST /api/consents/<uuid>/revoke/` — Patient (or demo simulator) approves, denies, or revokes access.
-  - `POST /api/patients/<uuid>/emergency-access/` — Emergency Break-Glass chart access.
-  - `GET /api/audit/` — Retrieve chronological access & modification audit logs.
+  - `GET /api/consents/` — List access grants scoped to the authenticated doctor or patient.
+  - `POST /api/consents/request/` — Doctor requests scoped access (validated against `ALLOWED_SCOPES`).
+  - `POST /api/consents/<uuid>/approve/` | `POST /api/consents/<uuid>/reject/` | `POST /api/consents/<uuid>/revoke/` — Owning patient approves (with expiry), rejects, or revokes access (revoking all active grants for that doctor-patient pair).
+  - `POST /api/consents/emergency-access/` — 30-minute time-bound Emergency QR Access (`emergency_summary` only; requires justification, notifies patient, logs to `AuditLog`).
+  - `GET /api/audit/` — Retrieve role-scoped audit logs (application-level immutability on `AuditLog`).
 
 ### 5.2 AI Clinical Engine API (`http://127.0.0.1:8002/`)
 - `POST /analyze/` — Rule-based clinical safety checks (drug-drug interactions, drug-allergy alerts, duplicate Rx/labs, emergency vitals).

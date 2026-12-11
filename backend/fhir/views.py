@@ -49,11 +49,16 @@ class FhirPatientBundleExportView(APIView):
 
 
 class FhirBundleImportView(APIView):
-    """Imports a FHIR R4 Bundle into MediLink (used for cross-hospital exchange)."""
+    """Imports a FHIR R4 Bundle into MediLink (restricted to verified doctors/hospital admins)."""
     permission_classes = [IsDoctorOrPatient]
 
     def post(self, request):
+        if request.user.role == "patient" and not (request.user.is_staff or request.user.is_superuser):
+            raise PermissionDenied("Patients are not authorized to import arbitrary FHIR bundles.")
+
         doctor = getattr(request.user, "doctor", None) if request.user.role == "doctor" else None
+        if request.user.role == "doctor" and not doctor and not request.user.is_staff:
+            raise PermissionDenied("Verified doctor or administrator profile required for FHIR import.")
         target_hospital = doctor.hospital if doctor else None
 
         try:

@@ -24,12 +24,12 @@ export default function Login() {
   const [activeRole, setActiveRole] = useState('doctor'); // 'doctor' or 'patient'
   
   // Doctor form state
-  const [docUsername, setDocUsername] = useState('drsmith');
-  const [docPassword, setDocPassword] = useState('password123');
+  const [docUsername, setDocUsername] = useState('');
+  const [docPassword, setDocPassword] = useState('');
   
   // Patient form state
-  const [patUsername, setPatUsername] = useState('janesmith');
-  const [patPassword, setPatPassword] = useState('password123');
+  const [patUsername, setPatUsername] = useState('');
+  const [patPassword, setPatPassword] = useState('');
   
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');

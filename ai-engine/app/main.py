@@ -11,11 +11,17 @@ import numpy as np
 app = FastAPI(title='MediLink Clinical AI & Decision Support Engine')
 
 # --- Internal Service-to-Service Security ---
-INTERNAL_SERVICE_KEY = os.environ.get('INTERNAL_SERVICE_KEY', 'medilink-internal-secret-service-key-2026')
+DEFAULT_DEV_INTERNAL_KEY = 'medilink-dev-internal-service-key'
+INTERNAL_SERVICE_KEY = os.environ.get('INTERNAL_SERVICE_KEY', DEFAULT_DEV_INTERNAL_KEY)
 
 async def verify_service_key(x_internal_service_key: Optional[str] = Header(None)):
     """Verifies that the request originates from an authorized internal service (Django backend)."""
-    expected = os.environ.get('INTERNAL_SERVICE_KEY', 'medilink-internal-secret-service-key-2026')
+    expected = os.environ.get('INTERNAL_SERVICE_KEY', DEFAULT_DEV_INTERNAL_KEY)
+    if os.environ.get('ENVIRONMENT', 'development').lower() == 'production' and expected == DEFAULT_DEV_INTERNAL_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="INTERNAL_SERVICE_KEY must be configured in production."
+        )
     if not x_internal_service_key or x_internal_service_key != expected:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -291,8 +297,9 @@ def predict_cancer(data: CancerInput):
         tier = "Low / Benign Indication"
         
     return {
-        "model_name": "Cancer Diagnosis & Cytological Malignancy Model",
+        "model_name": "Breast Cytology Malignancy Risk Model (WDBC)",
         "algorithm": "LogisticRegression (L2, balanced) with StandardScaler",
+        "dataset": "Wisconsin Diagnostic Breast Cancer (WDBC) — breast cytopathology only, not general oncology",
         "predicted_class": pred,
         "predicted_label": "Malignant Cytopathology" if pred == 0 else "Benign / Normal Cytopathology",
         "malignancy_probability": round(malignant_prob, 4),
@@ -480,44 +487,141 @@ async def generate_timeline(bundle: TimelineBundle):
     return {"timeline": [e.dict() for e in events], "basis": "Rule-based: Chronological sort"}
 
 
+def _detect_file_kind(content: bytes, filename: str) -> str:
+    """Detect actual file type via magic bytes rather than trusting filename extension alone."""
+    if content.startswith(b'%PDF'):
+        return 'pdf'
+    if content.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'image'
+    if content.startswith(b'\xff\xd8\xff'):
+        return 'image'
+    if filename.endswith(('.txt', '.csv', '.json')):
+        try:
+            content.decode('utf-8')
+            return 'text'
+        except UnicodeDecodeError:
+            return 'unknown'
+    return 'unknown'
+
+
+def _parse_structured_observations(text: str) -> List[Dict[str, Any]]:
+    """Extract structured lab observations (test_name, value, units, reference_range, test_date, abnormality_status)."""
+    import re
+    date_match = re.search(r'(\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4})', text)
+    test_date = date_match.group(1) if date_match else None
+    patterns = [
+        ("HbA1c", r'(?:HbA1c|A1c)\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(%?)', '%', '4.0 - 5.6 %', 5.7),
+        ("Fasting Glucose", r'(?:Fasting\s+)?Glucose\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(mg/dL)?', 'mg/dL', '70 - 99 mg/dL', 100.0),
+        ("Total Cholesterol", r'(?:Total\s+)?Cholesterol\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(mg/dL)?', 'mg/dL', '< 200 mg/dL', 200.0),
+        ("Systolic BP", r'(?:BP|Blood Pressure)\s*[:\-]?\s*(\d{2,3})\s*/\s*\d{2,3}', 'mmHg', '< 120 mmHg', 130.0),
+        ("Hemoglobin", r'Hemoglobin\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(g/dL)?', 'g/dL', '12.0 - 17.5 g/dL', None),
+        ("Creatinine", r'Creatinine\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(mg/dL)?', 'mg/dL', '0.6 - 1.3 mg/dL', 1.3),
+    ]
+    found = []
+    for name, pat, default_unit, ref_range, high_thresh in patterns:
+        m = re.search(pat, text, re.IGNORECASE)
+        if m:
+            val = float(m.group(1))
+            unit = m.group(2) if len(m.groups()) >= 2 and m.group(2) else default_unit
+            abn = "High" if (high_thresh is not None and val >= high_thresh) else "Normal/Check Range"
+            found.append({
+                "test_name": name,
+                "value": str(val),
+                "units": unit,
+                "reference_range": ref_range,
+                "test_date": test_date,
+                "abnormality_status": abn,
+            })
+    return found
+
+
 @app.post("/ocr/", dependencies=[Depends(verify_service_key)])
 async def extract_ocr(file: UploadFile = File(...)):
-    # Validated OCR extraction with size and type bounds
-    try:
-        content = await file.read()
-        if len(content) > 10 * 1024 * 1024:
-            raise HTTPException(status_code=400, detail="File size exceeds 10MB limit.")
-        filename = (file.filename or "").lower()
-        allowed_exts = ('.pdf', '.png', '.jpg', '.jpeg', '.txt', '.csv')
-        if not any(filename.endswith(ext) for ext in allowed_exts):
-            raise HTTPException(status_code=400, detail="Unsupported file type for OCR processing.")
+    """Validated OCR extraction supporting PDF (embedded + scanned), PNG, JPG, JPEG, and text."""
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(content) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File size exceeds 10MB limit.")
 
-        extracted_text = ""
+    filename = (file.filename or "").lower()
+    allowed_exts = ('.pdf', '.png', '.jpg', '.jpeg', '.txt', '.csv')
+    if not any(filename.endswith(ext) for ext in allowed_exts):
+        raise HTTPException(status_code=400, detail="Unsupported file extension for OCR processing.")
 
-        # Try plain text decode
-        if not extracted_text:
-            try:
-                extracted_text = content.decode('utf-8', errors='ignore').strip()
-            except:
-                pass
+    kind = _detect_file_kind(content, filename)
+    if kind == 'unknown':
+        raise HTTPException(status_code=400, detail="File content does not match a valid PDF, PNG, JPEG, or UTF-8 text format.")
 
-        # Try image OCR if pytesseract is installed
-        if not extracted_text:
-            try:
-                import pytesseract
-                from PIL import Image
-                image = Image.open(io.BytesIO(content))
-                extracted_text = pytesseract.image_to_string(image).strip()
-            except:
-                pass
+    extracted_text = ""
+    confidence = "Low"
+    method = kind
 
-        return {
-            "text": extracted_text or "No legible text found in document.",
-            "confidence": "Medium" if extracted_text else "Low",
-            "disclaimer": "OCR extraction requires human confirmation before being treated as authoritative."
-        }
-    except Exception as e:
-        return {"error": str(e)}
+    if kind == 'text':
+        extracted_text = content.decode('utf-8', errors='strict').strip()
+        confidence = "High" if extracted_text else "Low"
+    elif kind == 'pdf':
+        try:
+            import pypdf
+            reader = pypdf.PdfReader(io.BytesIO(content))
+            extracted_text = "\n".join([(p.extract_text() or "") for p in reader.pages]).strip()
+            if extracted_text:
+                confidence = "High"
+                method = "pdf_embedded_text"
+            else:
+                # Scanned PDF fallback via pytesseract on embedded page images if available
+                try:
+                    import pytesseract
+                    from PIL import Image, ImageOps
+                    ocr_chunks = []
+                    for page in reader.pages[:5]:
+                        for img_file in getattr(page, 'images', []):
+                            img = Image.open(io.BytesIO(img_file.data))
+                            img = ImageOps.autocontrast(img.convert('L'))
+                            ocr_chunks.append(pytesseract.image_to_string(img))
+                    extracted_text = "\n".join(ocr_chunks).strip()
+                    confidence = "Medium" if extracted_text else "Low"
+                    method = "pdf_scanned_ocr"
+                except Exception as ocr_err:
+                    return {
+                        "text": "",
+                        "error": f"Scanned PDF detected (no embedded text) and OCR engine unavailable: {ocr_err}",
+                        "confidence": "Low",
+                        "extracted_observations": [],
+                        "disclaimer": "Requires doctor confirmation before adding to EHR."
+                    }
+        except Exception as pdf_err:
+            raise HTTPException(status_code=400, detail=f"Invalid or unreadable PDF file: {pdf_err}")
+    elif kind == 'image':
+        try:
+            from PIL import Image, ImageOps
+            img = Image.open(io.BytesIO(content))
+            img = ImageOps.autocontrast(img.convert('L'))
+        except Exception as img_err:
+            raise HTTPException(status_code=400, detail=f"Unreadable or corrupted image file: {img_err}")
+
+        try:
+            import pytesseract
+            extracted_text = pytesseract.image_to_string(img).strip()
+            confidence = "Medium" if extracted_text else "Low"
+            method = "image_ocr"
+        except Exception as tess_err:
+            return {
+                "text": "",
+                "error": f"Image validated, but Tesseract OCR engine is unavailable: {tess_err}",
+                "confidence": "Low",
+                "extracted_observations": [],
+                "disclaimer": "Requires doctor confirmation before adding to EHR."
+            }
+
+    observations = _parse_structured_observations(extracted_text) if extracted_text else []
+    return {
+        "text": extracted_text or "No legible text found in document.",
+        "method": method,
+        "confidence": confidence,
+        "extracted_observations": observations,
+        "disclaimer": "OCR extraction requires clinician verification before saving to the EHR."
+    }
 
 
 class ReportAnalysisRequest(BaseModel):
@@ -1568,74 +1672,163 @@ async def patient_review_and_predict(req: PatientReviewPredictRequest):
     })
 
     # 2. Genuine Scikit-Learn Model Predictions & Rule-Based Prognostics
+    def _provenance_from_metadata(key: str) -> str:
+        m = (model_metadata.get("models") or {}).get(key) or {}
+        if not m:
+            return "Scikit-Learn Pipeline (metadata unavailable)"
+        return (
+            f"{m.get('algorithm', 'Scikit-Learn')} | Dataset: {m.get('dataset', 'Unknown')} "
+            f"(Accuracy: {round(m.get('accuracy', 0) * 100, 1)}%, "
+            f"Positive Recall: {round(m.get('recall_positive', 0) * 100, 1)}%, "
+            f"ROC-AUC: {m.get('roc_auc', 'N/A')})"
+        )
+
     predictions = []
     if cardio_model:
-        try:
-            c_age = float(req.patient_age or 45)
+        missing_cvd = []
+        if req.patient_age is None:
+            missing_cvd.append("age")
+        if vitals.get("systolic") is None and bp_sys is None:
+            missing_cvd.append("systolic_bp")
+        if vitals.get("total_cholesterol") is None:
+            missing_cvd.append("total_cholesterol")
+        if vitals.get("hr") is None:
+            missing_cvd.append("heart_rate")
+
+        if missing_cvd:
+            predictions.append({
+                "condition": "Cardiovascular Disease & Atherosclerotic Burden",
+                "prediction_type": "ml_model",
+                "insufficient_data": True,
+                "missing_measurements": missing_cvd,
+                "probability": "Insufficient Data",
+                "risk_tier": "INSUFFICIENT_DATA",
+                "model_provenance": _provenance_from_metadata("cardiovascular"),
+                "drivers": [f"Missing required measurements: {', '.join(missing_cvd)}"],
+                "preventive_actions": "Record systolic BP, lipid panel (total cholesterol), and resting heart rate before running CVD ML risk scoring."
+            })
+        else:
+            c_age = float(req.patient_age)
             c_sex = 1 if (req.gender or '').lower() == 'male' else 0
             c_cp = 0 if has_htn else 2
-            c_bp = float(bp_sys)
-            c_chol = float(vitals.get("total_cholesterol", 210))
-            c_fbs = 1 if (vitals.get("glucose", 95) > 120 or (a1c and a1c > 6.0)) else 0
+            c_bp = float(vitals.get("systolic", bp_sys))
+            c_chol = float(vitals["total_cholesterol"])
+            c_fbs = 1 if ((vitals.get("glucose") is not None and float(vitals["glucose"]) > 120) or (a1c and a1c > 6.0)) else 0
             c_ecg = 0
-            c_hr = float(vitals.get("hr", 75))
+            c_hr = float(vitals["hr"])
             c_exang = 0
             c_oldpeak = 1.0 if has_htn else 0.2
             c_slope = 1
             cardio_feats = np.array([[c_age, c_sex, c_cp, c_bp, c_chol, c_fbs, c_ecg, c_hr, c_exang, c_oldpeak, c_slope]])
             cardio_prob = float(cardio_model.predict_proba(cardio_feats)[0, 1])
             cardio_tier = "HIGH" if cardio_prob >= 0.65 else ("MODERATE" if cardio_prob >= 0.35 else "LOW")
+            cvd_expl, cvd_summary = _explain_prediction(
+                cardio_model,
+                ['age', 'sex', 'chest_pain_type', 'resting_bp', 'cholesterol', 'fasting_bs', 'rest_ecg', 'max_heart_rate', 'exercise_angina', 'oldpeak', 'st_slope'],
+                cardio_feats[0],
+                positive_class_idx=1
+            )
             predictions.append({
                 "condition": "Cardiovascular Disease & Atherosclerotic Burden",
+                "prediction_type": "ml_model",
+                "insufficient_data": False,
                 "probability": f"{round(cardio_prob * 100, 1)}%",
                 "risk_tier": cardio_tier,
                 "timeframe": "12 - 36 Months",
-                "model_provenance": "Scikit-Learn Evaluated RandomForest Pipeline (Test Accuracy: 76.0%, AUC: 0.738)",
-                "drivers": [f"Systolic BP ({c_bp} mmHg)", f"Cholesterol ({c_chol} mg/dL)", f"Age ({c_age}y)"],
-                "preventive_actions": "Ambulatory BP monitoring, heart-healthy dietary changes, routine lipid panel tracking."
+                "model_provenance": _provenance_from_metadata("cardiovascular"),
+                "inputs_used": {"age": c_age, "systolic_bp": c_bp, "total_cholesterol": c_chol, "heart_rate": c_hr},
+                "explanations": cvd_expl,
+                "drivers": [e["summary"] for e in cvd_expl] or [cvd_summary],
+                "preventive_actions": "Clinical review recommended before any therapy changes. Monitor ambulatory BP and lipid profile."
             })
-        except Exception as ce:
-            pass
 
     if resp_model:
-        try:
-            r_age = float(req.patient_age or 45)
+        has_resp = any("asthma" in c or "copd" in c or "bronchitis" in c or "respiratory" in c for c in cond_names)
+        missing_resp = []
+        if req.patient_age is None:
+            missing_resp.append("age")
+        if vitals.get("bmi") is None:
+            missing_resp.append("bmi")
+        if vitals.get("pef_pct") is None or vitals.get("fev1_fvc_ratio") is None:
+            missing_resp.extend([m for m, k in [("peak_expiratory_flow_pct", "pef_pct"), ("fev1_fvc_ratio", "fev1_fvc_ratio")] if vitals.get(k) is None])
+
+        if missing_resp:
+            predictions.append({
+                "condition": "Pulmonary & Respiratory Exacerbation Risk",
+                "prediction_type": "ml_model",
+                "insufficient_data": True,
+                "missing_measurements": missing_resp,
+                "probability": "Insufficient Data",
+                "risk_tier": "INSUFFICIENT_DATA",
+                "model_provenance": _provenance_from_metadata("respiratory"),
+                "drivers": [f"Missing spirometry/clinical measurements: {', '.join(missing_resp)}"],
+                "preventive_actions": "Capture spirometry (FEV1/FVC, PEF%) and BMI to enable pulmonary ML risk scoring."
+            })
+        else:
+            r_age = float(req.patient_age)
             r_gender = 1 if (req.gender or '').lower() == 'male' else 0
-            has_resp = any("asthma" in c or "copd" in c or "bronchitis" in c or "respiratory" in c for c in cond_names)
-            r_pack = 10.0 if has_resp else 0.0
-            r_bmi = 26.0
+            r_pack = float(vitals.get("smoking_pack_years", 10.0 if has_resp else 0.0))
+            r_bmi = float(vitals["bmi"])
             r_wheeze = 1 if has_resp else 0
             r_sob = 1 if has_resp else 0
             r_cough = 1 if has_resp else 0
             r_tight = 1 if has_resp else 0
-            r_pef = 75.0 if has_resp else 92.0
-            r_ratio = 0.68 if has_resp else 0.80
+            r_pef = float(vitals["pef_pct"])
+            r_ratio = float(vitals["fev1_fvc_ratio"])
             resp_feats = np.array([[r_age, r_gender, r_pack, r_bmi, r_wheeze, r_sob, r_cough, r_tight, r_pef, r_ratio]])
             resp_prob = float(resp_model.predict_proba(resp_feats)[0, 1])
             resp_tier = "HIGH" if resp_prob >= 0.65 else ("MODERATE" if resp_prob >= 0.35 else "LOW")
+            resp_expl, resp_summary = _explain_prediction(
+                resp_model,
+                ['age', 'gender', 'smoking_pack_years', 'bmi', 'wheezing', 'shortness_of_breath', 'chronic_cough', 'chest_tightness', 'peak_expiratory_flow_pct', 'fev1_fvc_ratio'],
+                resp_feats[0],
+                positive_class_idx=1
+            )
             predictions.append({
                 "condition": "Pulmonary & Respiratory Exacerbation Risk",
+                "prediction_type": "ml_model",
+                "insufficient_data": False,
                 "probability": f"{round(resp_prob * 100, 1)}%",
                 "risk_tier": resp_tier,
                 "timeframe": "12 - 24 Months",
-                "model_provenance": "Scikit-Learn Evaluated GradientBoosting Pipeline (Test Accuracy: 75.0%, AUC: 0.654)",
-                "drivers": ["Documented pulmonary history" if has_resp else "Stable baseline spirometry"],
-                "preventive_actions": "Avoid environmental irritants and smoke exposure; maintain respiratory medication adherence."
+                "model_provenance": _provenance_from_metadata("respiratory"),
+                "inputs_used": {"age": r_age, "bmi": r_bmi, "pef_pct": r_pef, "fev1_fvc_ratio": r_ratio},
+                "explanations": resp_expl,
+                "drivers": [e["summary"] for e in resp_expl] or [resp_summary],
+                "preventive_actions": "Clinical spirometric review recommended; avoid smoke and environmental irritants."
             })
-        except Exception as re:
-            pass
 
     if diabetes_model:
-        try:
-            d_age = float(req.patient_age or 45)
-            d_bmi = float(vitals.get("bmi", 28.5))
-            d_glucose = float(vitals.get("glucose", 118.0 if has_dm else 96.0))
-            d_hba1c = float(vitals.get("a1c", 6.8 if has_dm else 5.4))
-            d_sys = float(bp_sys)
-            d_dia = float(vitals.get("diastolic", 80))
+        missing_dm = []
+        if req.patient_age is None:
+            missing_dm.append("age")
+        if vitals.get("bmi") is None:
+            missing_dm.append("bmi")
+        if vitals.get("glucose") is None and vitals.get("a1c") is None:
+            missing_dm.append("fasting_glucose_or_hba1c")
+
+        if missing_dm:
+            predictions.append({
+                "condition": "Type 2 Diabetes & Glycemic Risk",
+                "prediction_type": "ml_model",
+                "insufficient_data": True,
+                "missing_measurements": missing_dm,
+                "probability": "Insufficient Data",
+                "risk_tier": "INSUFFICIENT_DATA",
+                "model_provenance": _provenance_from_metadata("diabetes"),
+                "drivers": [f"Missing required glycemic/anthropometric data: {', '.join(missing_dm)}"],
+                "preventive_actions": "Record BMI and fasting glucose or HbA1c before running Diabetes ML risk scoring."
+            })
+        else:
+            d_age = float(req.patient_age)
+            d_bmi = float(vitals["bmi"])
+            d_glucose = float(vitals["glucose"]) if vitals.get("glucose") is not None else round((float(vitals["a1c"]) * 28.7) - 46.7, 1)
+            d_hba1c = float(vitals["a1c"]) if vitals.get("a1c") is not None else round((d_glucose + 46.7) / 28.7, 2)
+            d_sys = float(vitals.get("systolic", bp_sys)) if (vitals.get("systolic") is not None or bp_sys is not None) else 120.0
+            d_dia = float(vitals["diastolic"]) if vitals.get("diastolic") is not None else round(d_sys / 1.52, 1)
             d_fam = 1 if (has_dm or any("diabetes" in c for c in cond_names)) else 0
-            d_act = 2.5
-            
+            d_act = float(vitals.get("physical_activity_hours", 3.0))
+
             d_feats = np.array([[d_age, d_bmi, d_glucose, d_hba1c, d_sys, d_dia, d_fam, d_act]])
             d_prob = float(diabetes_model.predict_proba(d_feats)[0, 1])
             if d_glucose >= 126 or d_hba1c >= 6.5 or has_dm:
@@ -1647,40 +1840,38 @@ async def patient_review_and_predict(req: PatientReviewPredictRequest):
                 d_tier = "MODERATE"
             else:
                 d_tier = "LOW"
-                
+
+            dm_expl, dm_summary = _explain_prediction(
+                diabetes_model,
+                ['age', 'bmi', 'fasting_glucose', 'hba1c', 'systolic_bp', 'diastolic_bp', 'family_history', 'physical_activity_hours'],
+                d_feats[0],
+                positive_class_idx=1
+            )
             predictions.append({
                 "condition": "Type 2 Diabetes & Glycemic Risk",
+                "prediction_type": "ml_model",
+                "insufficient_data": False,
                 "probability": f"{round(d_prob * 100, 1)}%",
                 "risk_tier": d_tier,
                 "timeframe": "6 - 24 Months",
-                "model_provenance": "Scikit-Learn Evaluated RandomForest Pipeline (Test Accuracy: 97.0%, AUC: 0.916)",
-                "drivers": [f"Fasting Glucose ({d_glucose} mg/dL)", f"HbA1c ({d_hba1c}%)", f"BMI ({d_bmi})"],
-                "preventive_actions": "Low-glycemic nutrition, 150 mins aerobic exercise weekly, quarterly HbA1c surveillance."
+                "model_provenance": _provenance_from_metadata("diabetes"),
+                "inputs_used": {"age": d_age, "bmi": d_bmi, "fasting_glucose": d_glucose, "hba1c": d_hba1c},
+                "explanations": dm_expl,
+                "drivers": [e["summary"] for e in dm_expl] or [dm_summary],
+                "preventive_actions": "Clinician review advised before treatment changes; consider nutrition and quarterly HbA1c surveillance."
             })
-        except Exception as de:
-            pass
-
 
     if (egfr and egfr < 60) or (cr and cr > 1.3):
         predictions.append({
             "condition": "Chronic Kidney Function Monitoring",
+            "prediction_type": "deterministic_rule",
+            "insufficient_data": False,
             "probability": "Rule-Based Clinical Alert",
             "risk_tier": "HIGH",
             "timeframe": "18 - 36 Months",
-            "model_provenance": "Clinical Decision Support Rule (Laboratory Filtration Threshold)",
-            "drivers": ["Reduced filtration clearance", "Glomerular pressure"],
-            "preventive_actions": "Nephrology consultation, metabolic hydration review, avoid nephrotoxic NSAIDs."
-        })
-
-    if not predictions:
-        predictions.append({
-            "condition": "Preventive Vitality & Longevity Maintenance",
-            "probability": "Low Risk (< 15%)",
-            "risk_tier": "LOW",
-            "timeframe": "Ongoing Annual Review",
-            "model_provenance": "Clinical Baseline Synthesis",
-            "drivers": ["Stable baseline biomarkers"],
-            "preventive_actions": "Continue balanced lifestyle, routine annual wellness exams, preventive care."
+            "model_provenance": "Deterministic Clinical Rule (eGFR < 60 or Creatinine > 1.3 mg/dL)",
+            "drivers": ["Reduced filtration clearance", "Elevated serum creatinine"],
+            "preventive_actions": "Nephrology review recommended before adjusting medications."
         })
 
     # 3. Overall Wellness Score

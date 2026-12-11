@@ -14,9 +14,29 @@ from django.db import models
 ENC_PREFIX = "enc::v1::"
 
 
-def _get_aes256_key() -> bytes:
-    raw_secret = os.environ.get("FIELD_ENCRYPTION_KEY") or getattr(settings, "SECRET_KEY", "medilink-fallback-key")
-    return hashlib.sha256(raw_secret.encode("utf-8")).digest()
+def _derive_key(secret: str) -> bytes:
+    return hashlib.sha256(secret.encode("utf-8")).digest()
+
+
+def _get_primary_key() -> bytes:
+    raw_secret = os.environ.get("FIELD_ENCRYPTION_KEY")
+    if not raw_secret:
+        # Dedicated dev fallback so rotating Django SECRET_KEY does not break local dev decryption
+        raw_secret = getattr(settings, "FIELD_ENCRYPTION_KEY", None) or "medilink-dev-field-encryption-key"
+    return _derive_key(raw_secret)
+
+
+def _get_decryption_keys() -> list[bytes]:
+    keys = [_get_primary_key()]
+    fallback_csv = os.environ.get("FIELD_ENCRYPTION_FALLBACK_KEYS", "")
+    for item in fallback_csv.split(","):
+        item = item.strip()
+        if item:
+            keys.append(_derive_key(item))
+    django_secret = getattr(settings, "SECRET_KEY", None)
+    if django_secret:
+        keys.append(_derive_key(django_secret))
+    return keys
 
 
 def encrypt_value(plaintext: str) -> str:
@@ -24,7 +44,7 @@ def encrypt_value(plaintext: str) -> str:
         return plaintext
     if isinstance(plaintext, str) and plaintext.startswith(ENC_PREFIX):
         return plaintext
-    key = _get_aes256_key()
+    key = _get_primary_key()
     nonce = os.urandom(12)
     aesgcm = AESGCM(key)
     ct = aesgcm.encrypt(nonce, str(plaintext).encode("utf-8"), None)
@@ -40,10 +60,15 @@ def decrypt_value(ciphertext: str) -> str:
     try:
         raw = base64.urlsafe_b64decode(ciphertext[len(ENC_PREFIX):].encode("ascii"))
         nonce, ct = raw[:12], raw[12:]
-        aesgcm = AESGCM(_get_aes256_key())
-        return aesgcm.decrypt(nonce, ct, None).decode("utf-8")
     except Exception:
         return ciphertext
+
+    for key in _get_decryption_keys():
+        try:
+            return AESGCM(key).decrypt(nonce, ct, None).decode("utf-8")
+        except Exception:
+            continue
+    return ciphertext
 
 
 class EncryptedTextField(models.TextField):

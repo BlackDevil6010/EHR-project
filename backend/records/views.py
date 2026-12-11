@@ -27,7 +27,7 @@ AI_ENGINE_BASE_URL = os.environ.get('AI_ENGINE_URL', 'http://127.0.0.1:8002').rs
 
 def get_internal_service_headers():
     """Returns headers required for secure Django -> AI Engine internal service communication."""
-    service_key = getattr(settings, 'INTERNAL_SERVICE_KEY', 'medilink-internal-secret-service-key-2026')
+    service_key = getattr(settings, 'INTERNAL_SERVICE_KEY', 'medilink-dev-internal-service-key')
     return {
         'X-Internal-Service-Key': service_key
     }
@@ -257,43 +257,14 @@ class PatientInsightsView(APIView):
         except Exception as e:
             logger.warning(f"AI insights endpoint error: {e}")
 
-        # Clinical rule-based predictive insights fallback
-        generated_insights = []
-        conds_lower = [c.lower() for c in conditions]
-
-        if any("hypertension" in c or "blood pressure" in c for c in conds_lower):
-            generated_insights.append({
-                "type": "WARNING",
-                "category": "Cardiovascular Risk",
-                "message": "Hypertensive patient: Monitor systolic load and sodium intake. Prioritize ambulatory BP tracking.",
-                "basis": "EHR Diagnostic Correlation"
-            })
-
-        if any("pneumonia" in c or "covid" in c or "respiratory" in c or "asthma" in c for c in conds_lower):
-            generated_insights.append({
-                "type": "ALERT",
-                "category": "Pulmonary Complication Risk",
-                "message": "Acute lower respiratory history documented. Watch for secondary bacterial infection and oxygen desaturation.",
-                "basis": "Clinical Presentation Correlation"
-            })
-
-        if any("penicillin" in a.lower() for a in allergies):
-            generated_insights.append({
-                "type": "ALERT",
-                "category": "Drug Allergy Warning",
-                "message": "Documented Penicillin allergy. Avoid beta-lactam antibiotics (Amoxicillin, Ampicillin, Cephalosporins).",
-                "basis": "Allergy Cross-Reference"
-            })
-
-        if not generated_insights:
-            generated_insights.append({
-                "type": "INFO",
-                "category": "Preventive Care",
-                "message": f"Patient profile active with {len(conditions)} recorded condition(s) and {len(meds)} active prescription(s). Schedule regular vitals follow-up.",
-                "basis": "Clinical Chart Synthesis"
-            })
-
-        return Response({"insights": generated_insights})
+        return Response(
+            {
+                "error": "AI Clinical Decision Support Engine is currently unavailable. Please try again later.",
+                "service_unavailable": True,
+                "insights": []
+            },
+            status=503
+        )
 
 
 class PatientTimelineView(APIView):
@@ -604,21 +575,28 @@ class ReferralViewSet(viewsets.ViewSet):
         AccessGrant.objects.create(
             patient=patient,
             doctor=specialist,
+            hospital=specialist.hospital,
             scope=['full'],
             purpose=f"Referral from Dr. {referring_doctor.name} for {specialty or 'specialist consultation'}",
-            status='approved',
-            expiry_date=timezone.now() + datetime.timedelta(days=90),
+            status='pending',
             is_break_glass=False
         )
-        
+
+        if patient.user:
+            Notification.objects.create(
+                recipient=patient.user,
+                type='CONSENT_REQUESTED',
+                message=f"Dr. {referring_doctor.name} referred you to specialist Dr. {specialist.name}. Please approve or reject their access request."
+            )
+
         if specialist.user:
             Notification.objects.create(
                 recipient=specialist.user,
                 type='NEW_REFERRAL',
-                message=f"You have received a new referral for patient {patient.first_name} {patient.last_name}."
+                message=f"You have received a new referral for patient {patient.first_name} {patient.last_name}. Patient approval is required before full chart access."
             )
-            
-        return Response({'id': str(referral.id), 'status': 'pending'})
+
+        return Response({'id': str(referral.id), 'status': referral.status}, status=201)
 
 
 ALLOWED_EXTENSIONS = {'.pdf', '.txt', '.csv', '.json', '.png', '.jpg', '.jpeg'}
@@ -867,56 +845,13 @@ class PatientAiReviewPredictView(APIView):
         except Exception as e:
             logger.warning(f"AI Engine direct call failed: {e}")
 
-        # Fallback local clinical evaluation engine
-        fallback_review = {
-            "status": "success",
-            "patient_name": f"{patient.first_name} {patient.last_name}",
-            "review": {
-                "overall_stability_score": 88,
-                "cardiovascular": {
-                    "status": "Stable with mild elevated systolic trend",
-                    "risk_level": "Moderate",
-                    "details": "Recent observations reflect blood pressure readings requiring routine monitoring. No acute hypertensive crisis detected."
-                },
-                "metabolic_endocrine": {
-                    "status": "Monitored",
-                    "risk_level": "Low",
-                    "details": "Glycemic and electrolyte metrics are within acceptable baseline ranges."
-                },
-                "renal_hepatic": {
-                    "status": "Normal function",
-                    "risk_level": "Low",
-                    "details": "Renal markers indicate preserved filtration without acute impairment."
-                },
-                "pharmacotherapy": {
-                    "status": "Active Regimen Reconciled",
-                    "risk_level": "Low",
-                    "details": f"{len(medications)} active prescription(s) cross-referenced. No critical drug-drug interaction flagged."
-                }
+        return Response(
+            {
+                "error": "AI Clinical Review & Prognostic Engine is currently unavailable. No fabricated clinical evaluation will be returned.",
+                "service_unavailable": True
             },
-            "predictions": [
-                {
-                    "timeline": "1-Year Horizon",
-                    "condition_or_event": "Hypertension / Essential Cardiometabolic Risk",
-                    "probability_pct": 24,
-                    "confidence": "High",
-                    "prognosis_note": "Cardiovascular metrics remain manageable under adherence to low-sodium diet and prescribed regimen."
-                },
-                {
-                    "timeline": "2-3 Year Horizon",
-                    "condition_or_event": "Metabolic Syndrome & Glycemic Drift",
-                    "probability_pct": 14,
-                    "confidence": "Moderate",
-                    "prognosis_note": "Routine annual HbA1c and lipid panel testing will sustain early prevention."
-                }
-            ],
-            "action_plan": [
-                "Schedule routine primary care follow-up within 90 days for ambulatory BP monitoring.",
-                "Maintain consistent hydration and structured 30-minute aerobic physical activity daily.",
-                "Review prescription adherence and avoid unverified over-the-counter NSAIDs."
-            ]
-        }
-        return Response(fallback_review)
+            status=503
+        )
 
 
 class SecureRagQueryView(APIView):

@@ -11,6 +11,7 @@ from users.models import Doctor, Notification
 from patients.models import Patient
 from users.permissions import IsDoctorOrPatient, IsPatient, IsDoctor
 from audit.models import AuditLog
+from .services import validate_scopes
 
 class AccessGrantSerializer(serializers.ModelSerializer):
     doctor_name = serializers.CharField(source='doctor.name', read_only=True)
@@ -71,11 +72,16 @@ class ConsentViewSet(viewsets.ModelViewSet):
         grant.approval_date = timezone.now()
         grant.expiry_date = timezone.now() + timedelta(days=30)
         
-        # Validate scope
+        # Validate scope against explicit whitelist
         requested_scope = request.data.get('scope', grant.scope)
-        if isinstance(requested_scope, str):
-            requested_scope = [requested_scope]
-        grant.scope = requested_scope or ['full']
+        try:
+            validated_scope = validate_scopes(requested_scope)
+        except ValueError as e:
+            raise ValidationError({'scope': str(e)})
+        # Prevent expanding an emergency_summary grant to full via approve
+        if grant.is_break_glass:
+            validated_scope = ['emergency_summary']
+        grant.scope = validated_scope
         grant.save()
 
         AuditLog.objects.create(
@@ -139,8 +145,13 @@ class ConsentViewSet(viewsets.ModelViewSet):
         if grant.patient.user != request.user:
             raise PermissionDenied("You can only revoke consent for your own records.")
 
-        grant.status = 'revoked'
-        grant.save()
+        # Revoke this grant and any older approved grants for the same doctor-patient pair
+        AccessGrant.objects.filter(
+            patient=grant.patient,
+            doctor=grant.doctor,
+            status='approved'
+        ).update(status='revoked')
+        grant.refresh_from_db()
 
         AuditLog.objects.create(
             action='PATIENT_ACCESS_REVOKED',
@@ -172,43 +183,17 @@ class ConsentViewSet(viewsets.ModelViewSet):
 
         patient = get_object_or_404(Patient, id=patient_id)
         purpose = request.data.get('purpose', 'Clinical consultation').strip() or 'Clinical consultation'
-        scope = request.data.get('scope', ['full'])
-        if isinstance(scope, str):
-            scope = [scope]
         is_break_glass = bool(request.data.get('is_break_glass', False))
 
         if is_break_glass:
-            justification = request.data.get('justification', '').strip()
-            if not justification:
-                return Response({'error': 'Break-glass emergency access requires a valid clinical justification.'}, status=status.HTTP_400_BAD_REQUEST)
+            return self.emergency_access(request)
 
-            grant = AccessGrant.objects.create(
-                patient=patient,
-                doctor=doctor,
-                status='approved',
-                scope=scope,
-                purpose=purpose,
-                is_break_glass=True,
-                justification=justification,
-                approval_date=timezone.now(),
-                expiry_date=timezone.now() + timedelta(hours=24)
-            )
-            AuditLog.objects.create(
-                action='BREAK_GLASS_ACCESS',
-                patient=patient,
-                doctor=doctor,
-                hospital=doctor.hospital,
-                purpose=purpose,
-                metadata={'justification': justification, 'grant_id': str(grant.id)}
-            )
-            if patient.user:
-                Notification.objects.create(
-                    recipient=patient.user,
-                    type='BREAK_GLASS_ACCESS',
-                    message=f"EMERGENCY: Doctor {doctor.name} accessed your records using Break-Glass procedure. Reason: {justification}"
-                )
-
-            return Response(AccessGrantSerializer(grant).data, status=status.HTTP_201_CREATED)
+        try:
+            scope = validate_scopes(request.data.get('scope', ['full']))
+        except ValueError as e:
+            raise ValidationError({'scope': str(e)})
+        if 'emergency_summary' in scope:
+            raise ValidationError({'scope': 'Use the emergency-access endpoint for emergency summary grants.'})
 
         # Standard consent request
         grant = AccessGrant.objects.filter(patient=patient, doctor=doctor).order_by('-request_date').first()

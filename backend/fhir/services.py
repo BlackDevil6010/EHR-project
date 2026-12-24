@@ -3,9 +3,12 @@ FHIR R4 Bundle Export & Import services aligned with India's ABDM / HL7 FHIR R4 
 Supports: Patient, Encounter, Condition, Observation, MedicationRequest, AllergyIntolerance.
 """
 
+import hashlib
+import json
 import uuid
 from datetime import datetime, timezone
 from django.db import transaction
+from audit.models import sign_audit_hash
 from patients.models import Patient, PatientHealthID
 from records.models import (
     Encounter, Condition, AllergyRecord, Prescription, Observation
@@ -179,13 +182,24 @@ def export_patient_bundle(patient: Patient) -> dict:
             res["reaction"] = [reaction_obj]
         entries.append({"fullUrl": f"urn:uuid:{alg.id}", "resource": res})
 
+    bundle_id = str(uuid.uuid4())
+    canonical_entries = json.dumps(entries, sort_keys=True, separators=(",", ":"), default=str)
+    content_hash = hashlib.sha256(canonical_entries.encode("utf-8")).hexdigest()
+
     return {
         "resourceType": "Bundle",
-        "id": str(uuid.uuid4()),
+        "id": bundle_id,
         "type": "collection",
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "total": len(entries),
         "entry": entries,
+        "signature": {
+            "type": [{"system": "urn:iso-astm:E1762-95:2013", "code": "1.2.840.10065.1.12.1.1"}],
+            "when": datetime.now(timezone.utc).isoformat(),
+            "sigFormat": "application/hmac-sha256",
+            "data": sign_audit_hash(content_hash),
+            "contentHashSha256": content_hash,
+        },
     }
 
 

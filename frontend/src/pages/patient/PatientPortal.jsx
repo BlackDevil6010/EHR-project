@@ -5,10 +5,11 @@ import {
   User, Calendar, Pill, HeartPulse, FileHeart, Sparkles, Send, 
   ScanLine, Upload, FileUp, CheckCircle2, TrendingUp, AlertCircle, 
   Info, RefreshCw, ChevronRight, Download, Brain, Lock, PlusCircle, 
-  Search, Database, ShieldCheck, Layers, Fingerprint, FileCheck, Stethoscope
+  Search, Database, ShieldCheck, Layers, Fingerprint, FileCheck, Stethoscope, MapPin
 } from 'lucide-react';
 import api from '../../api';
 import GooeyNav from '../../components/layout/GooeyNav';
+import NearbyCareLocator from './NearbyCareLocator';
 
 function FormattedAiMessage({ content }) {
   if (!content) return null;
@@ -610,6 +611,7 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
             { id: 'consents', label: 'Consents', icon: Shield },
             { id: 'audit', label: 'Audit Trail', icon: FileText },
             { id: 'ai', label: 'AI Assistant', icon: Sparkles },
+            { id: 'locator', label: 'Nearby Care', icon: MapPin },
           ].map((tabItem) => {
             const TabIcon = tabItem.icon;
             const isTabActive = activeTab === tabItem.id;
@@ -1860,6 +1862,10 @@ Patient demonstrates persistent hyperglycemia consistent with Type 2 Diabetes Me
             </form>
           </div>
         </div>
+      )}
+
+      {activeTab === 'locator' && (
+        <NearbyCareLocator conditions={records.conditions} />
       )}
     </div>
   );

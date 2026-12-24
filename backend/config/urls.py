@@ -18,7 +18,7 @@ from records.prediction_views import (
 )
 from fhir.views import FhirPatientBundleExportView, FhirBundleImportView
 from consent.views import ConsentViewSet
-from audit.views import AuditViewSet
+from audit.views import AuditViewSet, AuditVerifyView, AuditAnchorView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from users.views import (
     current_user, logout_view, register_view, NotificationViewSet,
@@ -79,6 +79,8 @@ urlpatterns = [
     
     # Audit & Referrals
     path('api/audit/', AuditViewSet.as_view({'get': 'list'})),
+    path('api/audit/verify/', AuditVerifyView.as_view()),
+    path('api/audit/anchor/', AuditAnchorView.as_view()),
     path('api/specialists/', SpecialistSearchView.as_view()),
     path('api/referrals/', ReferralViewSet.as_view({'post': 'create'})),
     path('fhir/Patient/<uuid:pk>/', FhirPatientView.as_view()),

@@ -1,13 +1,17 @@
 from rest_framework import viewsets, serializers
+from rest_framework.views import APIView
+from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
 from .models import AuditLog
+from .services import verify_audit_chain, anchor_root_hash, get_latest_anchor
+
 
 class AuditLogSerializer(serializers.ModelSerializer):
     doctor_name = serializers.CharField(source='doctor.name', read_only=True)
     hospital_name = serializers.CharField(source='hospital.name', read_only=True)
     patient_name = serializers.SerializerMethodField()
-    
+
     class Meta:
         model = AuditLog
         fields = '__all__'
@@ -31,22 +35,40 @@ class AuditViewSet(viewsets.ReadOnlyModelViewSet):
         qs = super().get_queryset()
 
         if user.role == 'patient':
-            # Patients can only view audit logs regarding their own medical records
             if hasattr(user, 'patient'):
                 return qs.filter(patient=user.patient)
             return AuditLog.objects.none()
 
         elif user.role == 'doctor':
-            # Doctors can only view audit logs where they were the acting practitioner
             if hasattr(user, 'doctor'):
                 return qs.filter(doctor=user.doctor)
             return AuditLog.objects.none()
 
         elif user.is_staff or user.is_superuser:
-            # Administrators can review audit logs, optionally filtered by patient_id
             patient_id = self.request.query_params.get('patient_id')
             if patient_id:
                 qs = qs.filter(patient_id=patient_id)
             return qs
 
         return AuditLog.objects.none()
+
+
+class AuditVerifyView(APIView):
+    """Verify cryptographic hash-chain and HMAC signatures of AuditLog."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(verify_audit_chain())
+
+
+class AuditAnchorView(APIView):
+    """Anchor or inspect the latest external root-hash receipt (zero PHI)."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(get_latest_anchor())
+
+    def post(self, request):
+        if not (request.user.is_staff or request.user.role == 'doctor'):
+            raise PermissionDenied("Only verified doctors or administrators can anchor audit hashes.")
+        return Response(anchor_root_hash(), status=201)

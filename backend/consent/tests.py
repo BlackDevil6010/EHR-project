@@ -237,3 +237,42 @@ class Phase1SecurityAndConsentTests(TestCase):
             log.save()
         with self.assertRaises(ValueError):
             log.delete()
+
+    def test_10_blockchain_grade_audit_chain_triggers_and_anchoring(self):
+        from django.db import connection, DatabaseError
+
+        log1 = AuditLog.objects.create(action='CHAIN_TEST_1', patient=self.patient)
+        log2 = AuditLog.objects.create(action='CHAIN_TEST_2', patient=self.patient)
+        self.assertEqual(log2.previous_hash, log1.record_hash)
+        self.assertTrue(len(log2.signature) == 64)
+
+        # Verify endpoint confirms intact chain
+        verify_resp = self.doc_client.get('/api/audit/verify/')
+        self.assertEqual(verify_resp.status_code, 200)
+        self.assertTrue(verify_resp.data['valid'])
+        self.assertGreaterEqual(verify_resp.data['total_checked'], 2)
+
+        # DB-level triggers block raw SQL UPDATE and DELETE
+        with connection.cursor() as cursor:
+            with self.assertRaises(DatabaseError):
+                cursor.execute("UPDATE audit_auditlog SET action = 'HACKED' WHERE id = %s", [str(log1.id).replace('-', '')])
+            with self.assertRaises(DatabaseError):
+                cursor.execute("DELETE FROM audit_auditlog WHERE id = %s", [str(log1.id).replace('-', '')])
+
+        # External root-hash anchoring (zero PHI)
+        anchor_post = self.doc_client.post('/api/audit/anchor/')
+        self.assertEqual(anchor_post.status_code, 201)
+        self.assertEqual(anchor_post.data['root_hash'], log2.record_hash)
+
+        anchor_get = self.doc_client.get('/api/audit/anchor/')
+        self.assertEqual(anchor_get.status_code, 200)
+        self.assertTrue(anchor_get.data['anchored'])
+
+        # Exported FHIR R4 Bundle includes HMAC-SHA256 signature
+        AccessGrant.objects.create(
+            patient=self.patient, doctor=self.doctor, status='approved',
+            scope=['full'], expiry_date=timezone.now() + timedelta(days=5)
+        )
+        fhir_resp = self.doc_client.get(f'/api/fhir/Patient/{self.patient.id}/$everything/')
+        self.assertEqual(fhir_resp.status_code, 200)
+        self.assertEqual(fhir_resp.data['signature']['sigFormat'], 'application/hmac-sha256')

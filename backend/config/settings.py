@@ -146,6 +146,7 @@ CORS_ALLOW_CREDENTIALS = True
 from corsheaders.defaults import default_headers
 CORS_ALLOW_HEADERS = list(default_headers) + [
     "x-csrftoken",
+    "x-doctor-id",  # Permitted in CORS preflight for cached clients; ignored server-side in favor of JWT identity
 ]
 
 csrf_origins_env = os.environ.get('CSRF_TRUSTED_ORIGINS')
